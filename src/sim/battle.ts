@@ -3,6 +3,8 @@ import {
   type BotSpec, type DriveStats, type Mount, type PartDef,
 } from './parts';
 import { Rng } from './rng';
+import { FOG_RANGE, damageMul, driveIn, type Weather } from './weather';
+import { L } from '../i18n';
 
 /**
  * Deterministische Kampfsimulation, 30 Schritte pro Sekunde, ohne jede Darstellung.
@@ -22,6 +24,8 @@ export type SideName = 'front' | 'right' | 'rear' | 'left';
 export interface PartState {
   mount: Mount; def: PartDef; star: number;
   hp: number; maxHp: number; broken: boolean;
+  /** Waffen reißen nie ab. Bei 0 TP sind sie beschädigt: halbes Tempo, kein Schutz mehr. */
+  worn: boolean;
   /** Restzeit bis zur nächsten Aktion. */
   cd: number;
   /** Blickrichtung relativ zum Bot. */
@@ -67,6 +71,7 @@ export type Ev =
   | { t: 'beam'; side: 0 | 1; mount: Mount; kind: 'laser' | 'rail' | 'tesla'; star: number; x1: number; y1: number; x2: number; y2: number }
   | { t: 'hit'; side: 0 | 1; x: number; y: number; dmg: number; part: Mount | null; kind: string; blocked?: boolean }
   | { t: 'break'; side: 0 | 1; mount: Mount; id: string; a: number }
+  | { t: 'worn'; side: 0 | 1; mount: Mount; id: string }
   | { t: 'reattach'; side: 0 | 1; mount: Mount }
   | { t: 'boom'; x: number; y: number; r: number; kind: 'shell' | 'rocket' | 'mine' | 'barrel' }
   | { t: 'status'; side: 0 | 1; kind: 'net' | 'slow' | 'stun' | 'shieldUp' | 'shieldDown' | 'dodge' | 'nitro' | 'spring' | 'heal'; dur: number }
@@ -116,12 +121,16 @@ export function maxHull(spec: BotSpec): number {
   return Math.round(hp);
 }
 
+/** Ladetempo einer beschädigten Waffe. */
+export const WORN_RATE = 0.5;
+/** Diese Teile schauen immer von ihrer Montageseite weg und drehen sich nicht zum Gegner. */
+const FIXED = new Set(['plate', 'spikes', 'shield', 'crane', 'trafo', 'nitro', 'mine', 'spring']);
 const WEAPON_KINDS = new Set(['gun', 'saw', 'laser', 'flame', 'mortar', 'tesla', 'hammer', 'frost', 'harpoon', 'rocket', 'rail', 'spikes']);
 
-function makeBot(spec: BotSpec, side: 0 | 1, lane: number): BotState {
+function makeBot(spec: BotSpec, side: 0 | 1, lane: number, weather: Weather = 'klar'): BotState {
   const ch = CHASSIS[spec.chassis];
   const driveId = spec.drive?.id ?? 'raeder';
-  const ds = PARTS[driveId].drive!;
+  const ds = driveIn(weather, PARTS[driveId].drive!);
   const star = spec.drive?.star ?? 1;
   const counts = familyCounts(spec);
   const fam = {
@@ -133,21 +142,23 @@ function makeBot(spec: BotSpec, side: 0 | 1, lane: number): BotState {
   const hpMul = [1, 1.4, 2][fam.werft];
   const parts = eff.map((p): PartState => {
     const def = PARTS[p.id];
-    let dmgMul = STAR_MULT[p.star];
+    let dmgMul = STAR_MULT[p.star] * damageMul(weather, def.kind);
     const sideMount = p.mount === 'left' || p.mount === 'right';
     if (sideMount && ch.id === 'kutter') dmgMul *= 1.25;
     if (sideMount && mods.has('breitseite')) dmgMul *= 1.35;
     if (p.mount === 'rear' && mods.has('rueck')) dmgMul *= 1.6;
     if (isRoof(p.mount) && (def.kind === 'saw' || def.kind === 'hammer')) dmgMul *= 0.6;
     const maxHp = def.hp * STAR_MULT[p.star] * hpMul;
+    const range = def.range ?? 1, scope = mods.has('fernrohr') && range > 2 ? 1.3 : 1;
+    const rangeMul = weather === 'nebel' && range > 2 ? Math.min(scope, FOG_RANGE / range) : scope;
     let arc = isRoof(p.mount) ? Math.PI : rad(def.arc ?? 180);
     if (!isRoof(p.mount) && ch.id === 'boje') arc = Math.min(Math.PI, arc + rad(20));
     return {
-      mount: p.mount, def, star: p.star, hp: maxHp, maxHp, broken: false,
+      mount: p.mount, def, star: p.star, hp: maxHp, maxHp, broken: false, worn: false,
       cd: def.kind === 'shield' ? 0 : def.kind === 'net' || def.kind === 'spring' ? 0.3 : (def.cd ?? 1) * 0.6,
-      aim: MOUNT_ANGLE[p.mount], dmgMul, rangeMul: mods.has('fernrohr') && (def.range ?? 0) > 2 ? 1.3 : 1,
+      aim: MOUNT_ANGLE[p.mount], dmgMul, rangeMul,
       arc, base: MOUNT_ANGLE[p.mount], dps: ((def.dmg ?? 0) / (def.cd ?? 1)) * dmgMul, roof: isRoof(p.mount),
-      reach: (def.range ?? 1) * (mods.has('fernrohr') && (def.range ?? 0) > 2 ? 1.3 : 1),
+      reach: range * rangeMul,
       plan: def.kind === 'plate' ? 1 : def.kind === 'spikes' ? 2 : def.kind === 'net' || def.kind === 'spring' ? 3 : WEAPON_KINDS.has(def.kind) ? 4 : 0,
       dealt: 0, blocked: 0, uses: 0, repair: 0, burst: 0,
     };
@@ -182,7 +193,7 @@ function partValue(p: PartState, d: number, phi: number): number {
   if (p.plan === 3) return 1.5;
   if (d < (p.def.minRange ?? -1)) return 0;
   const k = p.def.kind;
-  const dps = p.dps * (off <= p.arc * 0.85 ? 1 : 0.7);
+  const dps = p.dps * (p.worn ? WORN_RATE : 1) * (off <= p.arc * 0.85 ? 1 : 0.7);
   const edge = k === 'saw' || k === 'hammer' ? 0.85 : 0.92;
   let v = dps * (d <= rng * edge ? 1 : 0.6);
   // Kugeln treffen aus der Nähe besser, Mörser braucht Abstand.
@@ -215,26 +226,23 @@ function planPose(me: BotState, foe: BotState | null, brave: number): { d: numbe
 }
 
 /** Taktik eines Bauplans in Worten, für die Werkstatt. Nutzt dieselbe Planung wie der Kampf. */
-export function describeTactic(spec: BotSpec): Tactic {
-  const b = makeBot(spec, 0, 0);
+export function describeTactic(spec: BotSpec, weather: Weather = 'klar'): Tactic {
+  const b = makeBot(spec, 0, 0, weather);
   const { d, phi } = planPose(b, null, 0);
   const off = Math.abs(phi);
-  let label: string, detail: string;
+  let label: string, detail: string; const n = Math.round(d);
   if (d < 1.3) {
-    label = off > 2.3 ? 'Setzt rückwärts auf' : off > 0.9 ? 'Reibt sich seitlich an' : 'Sucht Kontakt';
-    detail = 'will auf Tuchfühlung';
+    label = off > 2.3 ? L('Setzt rückwärts auf', 'Backs into you') : off > 0.9 ? L('Reibt sich seitlich an', 'Grinds side on') : L('Sucht Kontakt', 'Goes in close');
+    detail = L('Will auf Tuchfühlung', 'Wants to touch');
   } else if (off > 0.9 && off < 2.3) {
-    label = `Fährt Breitseiten ${phi < 0 ? 'links' : 'rechts'}`;
-    detail = `umkreist auf ${Math.round(d)} Felder`;
+    label = phi < 0 ? L('Fährt Breitseiten links', 'Broadsides, left') : L('Fährt Breitseiten rechts', 'Broadsides, right');
+    detail = L(`Umkreist auf ${n} Felder`, `Circles at ${n} tiles`);
   } else if (off >= 2.3) {
-    label = 'Kämpft im Wegfahren';
-    detail = `zeigt das Heck, hält ${Math.round(d)} Felder`;
-  } else if (d > 4.6) {
-    label = 'Hält Abstand';
-    detail = `bleibt auf ${Math.round(d)} Felder`;
+    label = L('Kämpft im Wegfahren', 'Fights on the run');
+    detail = L(`Zeigt das Heck, hält ${n} Felder`, `Shows its tail, keeps ${n} tiles`);
   } else {
-    label = 'Mittlere Distanz';
-    detail = `bleibt auf ${Math.round(d)} Felder`;
+    label = d > 4.6 ? L('Hält Abstand', 'Keeps away') : L('Mittlere Distanz', 'Mid range');
+    detail = L(`Bleibt auf ${n} Felder`, `Stays at ${n} tiles`);
   }
   return { d, phi, label, detail };
 }
@@ -244,6 +252,7 @@ export class Battle {
   shots: Projectile[] = [];
   mines: Mine[] = [];
   crates: Crate[];
+  readonly weather: Weather; readonly tideStart: number;
   tick = 0;
   ring = 0;
   events: Ev[] = [];
@@ -252,9 +261,10 @@ export class Battle {
   private nid = 1;
   private lastDamage = 0;
 
-  constructor(a: BotSpec, b: BotSpec, arena: ArenaDef, seed: number, lanes: [number, number] = [0, 0], private opts: { dummy?: boolean } = {}) {
+  constructor(a: BotSpec, b: BotSpec, arena: ArenaDef, seed: number, lanes: [number, number] = [0, 0], private opts: { dummy?: boolean; weather?: Weather } = {}) {
+    this.weather = opts.weather ?? 'klar'; this.tideStart = this.weather === 'springflut' ? 8 : TIDE_START;
     this.rng = new Rng(seed);
-    this.bots = [makeBot(a, 0, lanes[0]), makeBot(b, 1, lanes[1])];
+    this.bots = [makeBot(a, 0, lanes[0], this.weather), makeBot(b, 1, lanes[1], this.weather)];
     this.crates = arena.crates.map((c, i) => ({ ...c, id: i + 1, maxHp: c.hp }));
   }
 
@@ -271,8 +281,8 @@ export class Battle {
     if (this.result) return;
     this.tick++;
     const t = this.time;
-    if (!this.opts.dummy && t >= TIDE_START) {
-      const ring = Math.min(MAX_RINGS, 1 + Math.floor((t - TIDE_START) / TIDE_STEP));
+    if (!this.opts.dummy && t >= this.tideStart) {
+      const ring = Math.min(MAX_RINGS, 1 + Math.floor((t - this.tideStart) / TIDE_STEP));
       if (ring > this.ring) { this.ring = ring; this.events.push({ t: 'tide', ring }); }
     }
     const [A, B] = this.bots;
@@ -302,12 +312,12 @@ export class Battle {
     const phi = wrap(Math.atan2(dy, dx) - a);
     let v = 0, total = 0.01;
     const dd = Math.max(0, d);
-    for (const p of me.parts) if (!p.broken) { v += partValue(p, dd, phi); total += p.dps; }
+    for (const p of me.parts) if (!p.broken) { v += partValue(p, dd, phi); total += p.dps * (p.worn ? WORN_RATE : 1); }
     let s = (v / total) * 1.6;
     s -= Math.abs(d - me.wantD) * 0.42;
     s -= Math.abs(wrap(phi - me.wantPhi)) * 0.55;
     // Ränder und fallende Platten.
-    const ahead = !this.opts.dummy && this.time > TIDE_START - 2 ? Math.min(MAX_RINGS, 1 + Math.floor(Math.max(0, this.time + 1.4 - TIDE_START) / TIDE_STEP)) : this.ring;
+    const ahead = !this.opts.dummy && this.time > this.tideStart - 2 ? Math.min(MAX_RINGS, 1 + Math.floor(Math.max(0, this.time + 1.4 - this.tideStart) / TIDE_STEP)) : this.ring;
     const [hw, hh] = this.safe(ahead);
     const ox = Math.max(0, Math.abs(x) + me.r + 0.25 - hw), oy = Math.max(0, Math.abs(y) + me.r + 0.25 - hh);
     s -= (ox + oy) * (ahead > 0 ? 5 : 2.2);
@@ -353,8 +363,8 @@ export class Battle {
       for (let i = 1; i <= H; i++) {
         if (D.omni) { a += s * tr * h; x += mx * sp * h; y += my * sp * h; }
         else {
-          const grip = D === PARTS.ketten.drive ? 1 : Math.min(1, Math.abs(t));
-          a += s * tr * h * grip * (t < 0 && grip < 1.01 && D !== PARTS.ketten.drive ? -1 : 1);
+          const grip = me.driveId === 'ketten' ? 1 : Math.min(1, Math.abs(t));
+          a += s * tr * h * grip * (t < 0 && grip < 1.01 && me.driveId !== 'ketten' ? -1 : 1);
           const v = t * sp * (t < 0 ? 0.75 : 1);
           x += Math.cos(a) * v * h; y += Math.sin(a) * v * h;
         }
@@ -479,6 +489,7 @@ export class Battle {
   private haste(b: BotState, p: PartState): number {
     let h = 1 + [0, 0.15, 0.35][b.fam.umspannwerk];
     for (const q of b.parts) if (q.def.kind === 'trafo' && !q.broken && q !== p) h += (q.def.power ?? 0) * POWER_MULT[q.star];
+    if (p.worn) h *= WORN_RATE;
     if (b.mods.has('zorn') && b.hp < b.maxHp * 0.45) h += 0.5;
     if (b.mods.has('zwilling') && b.parts.some((q) => q !== p && q.def === p.def && !q.broken)) h += 0.35;
     return h;
@@ -502,6 +513,7 @@ export class Battle {
         }
         continue;
       }
+      if (p.worn && p.repair > 0) { p.repair -= DT; if (p.repair <= 0) this.mend(me, p, 0.6); }
       if (!frozen) p.cd -= DT * this.haste(me, p);
       const dx = foe.x - me.x, dy = foe.y - me.y;
       const dist = Math.hypot(dx, dy);
@@ -509,7 +521,7 @@ export class Battle {
       const base = MOUNT_ANGLE[p.mount];
       const phi = wrap(Math.atan2(dy, dx) - me.a);
       const inArc = Math.abs(wrap(phi - base)) <= p.arc;
-      const want = inArc ? phi : base;
+      const want = inArc && !FIXED.has(k) ? phi : base;
       p.aim = wrap(p.aim + clamp(wrap(want - p.aim), -7 * DT, 7 * DT));
       if (frozen) continue;
       const rng = (d.range ?? 0) * p.rangeMul;
@@ -660,7 +672,7 @@ export class Battle {
           const heal = pow * STAR_MULT[p.star] / POWER_MULT[p.star] * DT;
           let worst: PartState | null = null;
           for (const q of me.parts) if (!q.broken && q.hp < q.maxHp && (!worst || q.hp / q.maxHp < worst.hp / worst.maxHp)) worst = q;
-          if (worst) worst.hp = Math.min(worst.maxHp, worst.hp + heal);
+          if (worst) { worst.hp = Math.min(worst.maxHp, worst.hp + heal); if (worst.worn && worst.hp > worst.maxHp * 0.4) this.mend(me, worst, 0.4); }
           me.hp = Math.min(me.maxHp, me.hp + heal * 0.7);
           if (p.cd <= 0) {
             const lost = me.parts.find((q) => q.broken && q.repair <= 0);
@@ -813,7 +825,7 @@ export class Battle {
       if (by.mods.has('klette') && d < 2.5) dmg *= 1.25;
       if (by.mods.has('fernrohr') && d > 4) dmg *= 1.1;
       if (by.fam.fischerei && (b.slow > 0 || b.net > 0)) dmg *= [1, 1.3, 1.7][by.fam.fischerei];
-      if (by.fam.raffinerie && kind !== 'reflect') this.ignite(b, 1.6, [0, 2.5, 7.5][by.fam.raffinerie]);
+      if (by.fam.raffinerie && kind !== 'reflect') this.ignite(b, 1.6, [0, 2.5, 7.5][by.fam.raffinerie] * damageMul(this.weather, 'flame'));
     }
     if (dmg >= 1) b.hits++;
     if (b.mods.has('schraeg') && dmg >= 1 && b.hits % 4 === 0) { this.events.push({ t: 'hit', side: b.side, x: b.x, y: b.y, dmg: 0, part: null, kind: 'bounce', blocked: true }); return; }
@@ -834,9 +846,9 @@ export class Battle {
         const rel = wrap(from - b.a), o = Math.abs(rel);
         m = o < 0.8 ? 'front' : o > 2.35 ? 'rear' : rel < 0 ? 'left' : 'right';
       }
-      let p = b.parts.find((q) => q.mount === m && !q.broken);
+      let p = b.parts.find((q) => q.mount === m && !q.broken && !q.worn);
       // Ein Teil der flachen Treffer erwischt den Dachaufbau.
-      if (!p && from !== null && this.rng.next() < 0.45) { const r = b.parts.find((q) => q.mount === 'roof' && !q.broken); if (r && r.def.id !== 'basiskanone') p = r; }
+      if (!p && from !== null && this.rng.next() < 0.45) { const r = b.parts.find((q) => q.mount === 'roof' && !q.broken && !q.worn); if (r && r.def.id !== 'basiskanone') p = r; }
       if (p) {
         const armor = p.def.kind === 'plate' || p.def.kind === 'spikes';
         const share = armor ? 1 : 0.55;
@@ -861,20 +873,30 @@ export class Battle {
     this.events.push({ t: 'hit', side: b.side, x: b.x + Math.cos(from ?? 0) * b.r * 0.8, y: b.y + Math.sin(from ?? 0) * b.r * 0.8, dmg: total, part: shown, kind, blocked });
   }
 
+  private mend(b: BotState, p: PartState, frac: number) {
+    p.worn = false; p.hp = Math.max(p.hp, p.maxHp * frac); b.replan = 0; this.events.push({ t: 'reattach', side: b.side, mount: p.mount });
+  }
+
   private breakPart(b: BotState, p: PartState, from: number) {
-    p.broken = true; p.hp = 0; b.replan = 0;
-    this.events.push({ t: 'break', side: b.side, mount: p.mount, id: p.def.id, a: from + Math.PI });
+    p.hp = 0; b.replan = 0;
+    if (WEAPON_KINDS.has(p.def.kind) && p.def.kind !== 'spikes') { p.worn = true; this.events.push({ t: 'worn', side: b.side, mount: p.mount, id: p.def.id }); }
+    else { p.broken = true; this.events.push({ t: 'break', side: b.side, mount: p.mount, id: p.def.id, a: from + Math.PI }); }
     if (b.mods.has('ersatz') && !b.spareUsed) { b.spareUsed = true; p.repair = 2; }
     if (b.mods.has('kurz')) this.stun(this.bots[1 - b.side], 1.5);
   }
 
   private hazards() {
+    if (this.weather === 'magnet') for (const b of this.bots) {
+      // Zug zur Mitte, lässt kurz davor nach.
+      const d = Math.hypot(b.x, b.y); if (b.dead || d < 1.2) continue;
+      b.ex -= (b.x / d) * 5.5 * DT; b.ey -= (b.y / d) * 5.5 * DT;
+    }
     const [hw, hh] = this.safe();
     for (const b of this.bots) {
       b.wet = this.ring > 0 && !b.dead && (Math.abs(b.x) > hw + 0.1 || Math.abs(b.y) > hh + 0.1);
       if (b.wet) { b.hp -= b.maxHp * (0.05 + 0.035 * this.ring) * DT; this.lastDamage = this.time; }
       // In den letzten Sekunden frisst die Flut beide.
-      if (this.time > TIDE_START + 10) b.hp -= b.maxHp * 0.06 * DT;
+      if (this.time > this.tideStart + 10) b.hp -= b.maxHp * 0.06 * DT;
     }
     if (this.ring > 0) for (const c of [...this.crates]) if (Math.abs(c.x) > hw || Math.abs(c.y) > hh) { this.crates = this.crates.filter((q) => q !== c); this.events.push({ t: 'crate', id: c.id, x: c.x, y: c.y, kind: 'crate' }); }
   }

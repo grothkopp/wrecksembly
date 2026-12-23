@@ -212,7 +212,11 @@ export class BotView {
     for (const p of this.parts) {
       const q = b.parts.find((s) => s.mount === p.mount); if (!q) continue;
       const rel = q.aim - (isRoof(p.mount) ? 0 : MOUNT_ANGLE[p.mount]);
-      p.view.pivot.rotation.y = -rel;
+      // Seitlich Montiertes schwenkt nur ein Stück, sonst dreht es sich in den eigenen Rumpf.
+      const lim = isRoof(p.mount) ? Math.PI : p.id === 'saege' || p.id === 'hammer' ? 0.45 : 0.85;
+      const turn = Math.atan2(Math.sin(rel), Math.cos(rel));
+      p.view.pivot.rotation.y = -THREE.MathUtils.clamp(turn, -lim, lim);
+      p.view.pivot.rotation.x = q.worn ? 0.28 : 0;
       if (q.broken && !p.broken) { p.broken = true; p.group.visible = false; }
       if (!q.broken && p.broken) { p.broken = false; p.group.visible = true; p.pop = 1; }
     }

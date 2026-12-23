@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { audio, buzz } from '../audio';
-import { Battle, DT, TIDE_START, TIDE_STEP, MAX_RINGS, type Ev } from '../sim/battle';
+import { Battle, DT, TIDE_STEP, MAX_RINGS, type Ev } from '../sim/battle';
 import { LEVEL_MOUNTS, MOUNT_ANGLE, PARTS, isRoof, type BotSpec, type Mount } from '../sim/parts';
 import { BotView, partIconGroup, type Paint } from './bot';
 import { Fx } from './fx';
 import { fxMat } from './material';
 import { FAM_COLOR, HOT, ICE, VOLT } from './partModels';
 import { Pipeline } from './pipeline';
+import type { Weather } from '../sim/weather';
 import { ArenaWorld, Workshop } from './world';
 import { Kit, shared } from './kit';
+import { L } from '../i18n';
 
 export const TEAM = [0x35d6e0, 0xff6a4d];
 
@@ -23,8 +25,20 @@ interface FightState {
   b: Battle; views: [BotView, BotView]; world: ArenaWorld; fx: Fx; hooks: FightHooks;
   acc: number; prev: [Pose, Pose]; slow: number; slowT: number; stop: number; shake: number; endT: number; ended: boolean; dummy: boolean; intro: number;
   shots: Map<number, THREE.Object3D>; mines: Map<number, THREE.Object3D>; sawT: number; skid: number; numAcc: [{ v: number; t: number }, { v: number; t: number }];
+  skyT: number; banks: THREE.Mesh[];
   limit: number; tension: { m: THREE.Mesh; t: number; from: 0 | 1; mount: Mount }[];
 }
+let hazeTex: THREE.CanvasTexture | null = null;
+/** Weicher Fleck für Nebelbänke, wird für alle Kämpfe geteilt. */
+function haze(): THREE.CanvasTexture {
+  if (hazeTex) return hazeTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, q = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  q.addColorStop(0, 'rgba(255,255,255,.9)'); q.addColorStop(0.5, 'rgba(255,255,255,.4)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64);
+  return (hazeTex = new THREE.CanvasTexture(c));
+}
+const SMOKE = new THREE.Vector3();
+/** Farbstimmung je Wetter: Faktor auf den Arena-Ton, Sättigung. */
+const MOOD: Record<Weather, [number, number, number, number]> = { klar: [1, 1, 1, 1.05], regen: [0.8, 0.88, 0.98, 0.85], hitze: [1.12, 0.98, 0.84, 1.15], nebel: [1.02, 1.06, 1.06, 0.6], eis: [0.94, 1.03, 1.14, 0.8], magnet: [1, 0.96, 1.04, 1.05], springflut: [0.86, 0.97, 1, 1] };
 interface Pose { x: number; y: number; a: number }
 const lerpA = (a: number, b: number, k: number) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
 
@@ -69,7 +83,7 @@ export class Stage {
       if (this.portraits.size > 60) this.portraits.clear();
       const v = new BotView(spec, paint, null); v.animate(0.001); v.setHighlight(null);
       const g = new THREE.Group(); g.add(v.group);
-      u = this.snap(g, 84, new THREE.Vector3(1.1, 0.75, 0.8), 0.8); this.portraits.set(key, u); v.dispose();
+      u = this.snap(g, 84, new THREE.Vector3(1.1, 0.75, 0.8), 0.56); this.portraits.set(key, u); v.dispose();
     }
     return u;
   }
@@ -113,7 +127,7 @@ export class Stage {
     const pose = (i: 0 | 1): Pose => ({ x: b.bots[i].x, y: b.bots[i].y, a: b.bots[i].a });
     views.forEach((v, i) => { const p = pose(i as 0 | 1); v.place(p.x, p.y, p.a); });
     if (o.dummy) views[1].group.add(new Kit().cyl(0.5, 0.05, 0, 1.75, 0, 0xf4efe2, { axis: 'x', seg: 16 }).cyl(0.34, 0.06, 0, 1.75, 0, 0xc23b2a, { axis: 'x', seg: 16 }).cyl(0.15, 0.07, 0, 1.75, 0, 0xf4efe2, { axis: 'x', seg: 12 }).box(0.06, 1, 0.06, -0.04, 1, 0, 0x74471f).mesh(shared));
-    this.fight = { b, views, world, fx, hooks, acc: 0, prev: [pose(0), pose(1)], slow: 1, slowT: 0, stop: 0, shake: 0, endT: 0, ended: false, dummy: !!o.dummy, intro: o.intro ?? 1.5, shots: new Map(), mines: new Map(), sawT: 0, skid: 0, numAcc: [{ v: 0, t: 0 }, { v: 0, t: 0 }], limit: o.limit ?? 99, tension: [] };
+    this.fight = { b, views, world, fx, hooks, acc: 0, prev: [pose(0), pose(1)], slow: 1, slowT: 0, stop: 0, shake: 0, endT: 0, ended: false, dummy: !!o.dummy, intro: o.intro ?? 1.5, shots: new Map(), mines: new Map(), sawT: 0, skid: 0, numAcc: [{ v: 0, t: 0 }, { v: 0, t: 0 }], limit: o.limit ?? 99, skyT: 0, banks: [], tension: [] };
     this.camInit = false; this.paused = false;
   }
   endFight() {
@@ -156,7 +170,7 @@ export class Stage {
       }
       case 'hit': {
         const view = views[e.side];
-        if (e.kind === 'bounce') { this.number(e.side, 0, 'n-block', 'PRALLT AB'); audio.play('clank'); fx.sparks(e.x, 0.6, e.y, 6); break; }
+        if (e.kind === 'bounce') { this.number(e.side, 0, 'n-block', L('PRALLT AB', 'BOUNCED')); audio.play('clank'); fx.sparks(e.x, 0.6, e.y, 6); break; }
         if (e.blocked) { view.shieldPulse = 1; audio.play('clank'); }
         else {
           if (e.dmg >= 4) { if (e.dmg >= 7 && view.flash <= 0) view.flash = 1; view.tiltX += (Math.random() - 0.5) * 0.12; audio.play(e.part && ['platte', 'kugelfisch'].includes(view.part(e.part)?.id ?? '') ? 'clank' : 'hit'); }
@@ -171,7 +185,12 @@ export class Stage {
       case 'break': {
         const view = views[e.side], p = view.part(e.mount); audio.play('break'); buzz(35); f.shake += 0.3; f.stop = Math.max(f.stop, 0.09);
         if (p) { p.group.getWorldPosition(v); const g = partIconGroup(e.id, p.star); g.position.copy(v); g.rotation.y = -view.group.rotation.y; fx.toss(g, e.a + (Math.random() - 0.5), 4); fx.boom(v.x, v.z, 0.45); p.broken = true; p.group.visible = false; }
-        this.number(e.side, 0, e.side === 0 ? 'n-lost' : 'n-break', `${PARTS[e.id].name} ab!`); break;
+        this.number(e.side, 0, e.side === 0 ? 'n-lost' : 'n-break', `${PARTS[e.id].name} ${L('ab', 'off')}!`); break;
+      }
+      case 'worn': {
+        const p = views[e.side].part(e.mount); audio.play('break'); f.shake += 0.15;
+        if (p) { p.group.getWorldPosition(v); fx.sparks(v.x, v.y + 0.3, v.z, 14); fx.smoke(v.x, v.y + 0.3, v.z, 5); }
+        this.number(e.side, 0, e.side === 0 ? 'n-lost n-worn' : 'n-break n-worn', `${PARTS[e.id].name} ${L('beschädigt', 'damaged')}`); break;
       }
       case 'reattach': { audio.play('mount'); const p = views[e.side].part(e.mount); if (p) { p.broken = false; p.group.visible = true; p.pop = 1; } break; }
       case 'boom': { fx.boom(e.x, e.y, e.r); audio.play('boom'); f.shake += e.r * 0.13; if (e.kind === 'barrel') buzz(30); break; }
@@ -179,10 +198,10 @@ export class Stage {
       case 'mine': break;
       case 'status': {
         const p = views[e.side].group.position;
-        if (e.kind === 'net') { this.number(e.side, 0, 'n-ctl', 'GEFANGEN'); audio.play('net'); }
-        else if (e.kind === 'slow') this.number(e.side, 0, 'n-ctl', 'VEREIST');
-        else if (e.kind === 'stun') this.number(e.side, 0, 'n-ctl', 'KURZSCHLUSS');
-        else if (e.kind === 'dodge') { this.number(e.side, 0, 'n-block', 'AUSGEWICHEN'); views[e.side].hop = 1; fx.puff(p.x, 0.1, p.z, 6, { c: 0xcfc9b4, v: 2, s: 0.08, up: 0.8 }); }
+        if (e.kind === 'net') { this.number(e.side, 0, 'n-ctl', L('GEFANGEN', 'CAUGHT')); audio.play('net'); }
+        else if (e.kind === 'slow') this.number(e.side, 0, 'n-ctl', L('VEREIST', 'ICED'));
+        else if (e.kind === 'stun') this.number(e.side, 0, 'n-ctl', L('KURZSCHLUSS', 'SHORTED'));
+        else if (e.kind === 'dodge') { this.number(e.side, 0, 'n-block', L('AUSGEWICHEN', 'DODGED')); views[e.side].hop = 1; fx.puff(p.x, 0.1, p.z, 6, { c: 0xcfc9b4, v: 2, s: 0.08, up: 0.8 }); }
         else if (e.kind === 'shieldUp') { audio.play('shield'); fx.ring(p.x, p.z, 1.4, VOLT, 0.35); }
         else if (e.kind === 'shieldDown') { fx.puff(p.x, 0.7, p.z, 14, { c: [VOLT, 0xffffff], v: 4, up: 2.5, s: 0.08, glow: 1 }); }
         break;
@@ -198,6 +217,24 @@ export class Stage {
       }
     }
     f.hooks.onEvent(e, b);
+  }
+
+  /** Wetter sichtbar machen: Regen, Schnee, Glut, Nebelbänke, Magnetringe. */
+  private sky(f: FightState, dt: number) {
+    const w = f.b.weather, { fx } = f, c = this.camLook, at = () => [c.x + (Math.random() - 0.5) * 11, c.z + (Math.random() - 0.5) * 15] as const;
+    const drops = (rate: number, y: number, o: Parameters<Fx['puff']>[4]) => { for (let n = rate * dt + Math.random(); n >= 1; n--) { const [x, z] = at(); fx.puff(x, y, z, 1, o); } };
+    if (w === 'regen' || w === 'springflut') { const k = w === 'regen' ? 90 : 35; drops(k, 4, { c: 0xbfe2ea, v: 0.2, up: -13, s: 0.045, life: 0.3, g: 0 }); drops(k * 0.4, 0.05, { c: 0xe6fbf4, v: 0.8, up: 1.4, s: 0.04, life: 0.2 }); }
+    else if (w === 'eis') drops(34, 3.2, { c: 0xffffff, v: 0.5, up: -1.6, s: 0.065, life: 1.8, g: 0 });
+    else if (w === 'hitze') drops(16, 0.1, { c: [0xffc060, 0xff8a30], v: 0.3, up: 1.6, s: 0.05, life: 1.2, g: -0.4, glow: 1 });
+    else if (w === 'magnet') { f.skyT -= dt; if (f.skyT <= 0) { f.skyT = 0.75; fx.ring(0, 0, 2.6, 0xd9a0ff, 0.7); fx.ring(0, 0, 1.1, 0xffffff, 0.5); } }
+    else if (w === 'nebel') {
+      if (!f.banks.length) for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(8 + (i % 3) * 2, 6 + (i % 2) * 2).rotateX(-Math.PI / 2), fxMat(0xe3ecea, 0.55, false, haze())); m.position.set((i % 2 ? 1 : -1) * (1.5 + (i % 3)), 1 + i * 0.12, -6 + i * 2.4); fx.group.add(m); f.banks.push(m); }
+      f.banks.forEach((m, i) => { m.position.x += dt * (i % 2 ? 0.35 : -0.28); if (Math.abs(m.position.x) > 6) m.position.x *= -0.98; });
+    }
+  }
+  /** Bildpunkt über einem Bot, für das Namensschild. */
+  tag(side: 0 | 1): { x: number; y: number } {
+    const p = this.fight!.views[side].group.position.clone(); p.y = 1.75; p.project(this.cam); return { x: ((p.x + 1) / 2) * this.cssW, y: ((1 - p.y) / 2) * this.cssH };
   }
 
   private projectiles(dt: number) {
@@ -279,7 +316,7 @@ export class Stage {
     }
     if (b.result) f.acc = 0;
     const k = b.result || sim === 0 ? 1 : f.acc / DT;
-    const t = b.time, nextTide = TIDE_START + b.ring * TIDE_STEP;
+    const t = b.time, nextTide = b.tideStart + b.ring * TIDE_STEP;
     f.world.warnRing(!f.dummy && b.ring < MAX_RINGS && t > nextTide - 1.2);
     b.bots.forEach((s, i) => {
       const p = f.prev[i]; const x = p.x + (s.x - p.x) * k, y = p.y + (s.y - p.y) * k, a = lerpA(p.a, s.a, k), v = views[i];
@@ -289,6 +326,7 @@ export class Stage {
       const c = Math.cos(a), n = Math.sin(a);
       if (sim && (lat > 1.6 || s.dash > 0) && !s.wet && s.driveId !== 'beine' && s.driveId !== 'kissen') for (const o of [-1, 1]) fx.skidMark(x - c * 0.35 - n * o * 0.45, y - n * 0.35 + c * o * 0.45, Math.atan2(s.vy + s.ey, s.vx + s.ex), 0.14, 0.22);
       if (sim && sp > 2.4 && Math.random() < vis * 16) fx.puff(x - c * 0.6, 0.08, y - n * 0.6, 1, { c: s.driveId === 'kissen' ? 0xdff6f2 : 0xb7b39f, v: 0.7, up: 0.9, s: 0.1, life: 0.5, g: 0, grow: 0.8 });
+      for (const q of s.parts) if (q.worn && Math.random() < vis * 7) { v.muzzle(q.mount, SMOKE); fx.smoke(SMOKE.x, SMOKE.y, SMOKE.z, 1, undefined, 0.08); }
       const frac = s.hp / s.maxHp;
       if (frac < 0.5 && Math.random() < vis * (frac < 0.25 ? 13 : 5)) fx.smoke(x, 0.8, y, 1, undefined, 0.11);
       if (s.burn > 0 && Math.random() < vis * 26) fx.puff(x + (Math.random() - 0.5) * 0.7, 0.55, y + (Math.random() - 0.5) * 0.7, 1, { c: [0xffd070, 0xff8a20], v: 0.3, up: 1.4, s: 0.12, g: -2, glow: 1, life: 0.4 });
@@ -298,7 +336,7 @@ export class Stage {
       const na = f.numAcc[i as 0 | 1]; na.t += vis; if (na.v >= 1 && na.t > 0.42) { this.number(i as 0 | 1, na.v, i === 0 ? 'n-own' : 'n-small'); na.v = 0; na.t = 0; }
     });
     f.sawT -= vis; audio.sawLevel(f.sawT > 0 && !b.result ? 1 : b.bots.some((s) => s.parts.some((q) => q.def.kind === 'saw' && !q.broken)) && !b.result && f.intro <= 0 ? 0.16 : 0);
-    this.projectiles(vis);
+    this.projectiles(vis); this.sky(f, vis);
     const [hw, hh] = b.safe(); fx.update(vis, (x, z) => Math.abs(x) > hw || Math.abs(z) > hh);
     f.world.update(vis);
     // Kamera hält beide Bots im Bild und kippt am Ende zum Sieger.
@@ -310,7 +348,7 @@ export class Stage {
     if (b.result && !f.dummy) { const win = b.result.winner; f.endT += dt; if (f.endT > 0.9 && win >= 0) { const s = b.bots[win as 0 | 1]; look.set(s.x, 0.5, s.y); ext = Math.max(5.5, 3.4 / span); tilt = 0.55; side = Math.sin(f.endT * 0.4) * 0.5; } }
     this.frame(look, ext / 2 / Math.tan(THREE.MathUtils.degToRad(15)), tilt, side, dt, f.intro > 0 ? 5 : b.result ? 3 : 4);
     f.shake = Math.min(0.9, f.shake * Math.exp(-dt * 7)); if (f.shake > 0.01) { this.cam.position.x += (Math.random() - 0.5) * f.shake * 0.7; this.cam.position.y += (Math.random() - 0.5) * f.shake * 0.7; }
-    const g = this.pipe.grade; g.uTint.value.setRGB(...f.world.theme.tint); g.uSat.value = f.slowT > 0 && b.result ? 0.55 : 1.05;
+    const g = this.pipe.grade; const mood = MOOD[b.weather], tn = f.world.theme.tint; g.uTint.value.setRGB(tn[0] * mood[0], tn[1] * mood[1], tn[2] * mood[2]); g.uSat.value = f.slowT > 0 && b.result ? 0.55 : mood[3];
     this.pipe.render(f.world.scene, this.cam);
     f.hooks.onHud(b);
     if (!f.ended && (b.result ? f.endT > 2.1 || (f.dummy && (f.endT += dt) > 1.4) : b.time >= f.limit)) { f.ended = true; audio.sawLevel(0); f.hooks.onEnd(b); }

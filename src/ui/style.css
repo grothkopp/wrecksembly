@@ -150,3 +150,51 @@ img { image-rendering: pixelated; -webkit-user-drag: none; pointer-events: none;
 @media (max-width: 350px) { .card b { font-size: 14px; } .plate h2 { font-size: 20px; } .round { font-size: 19px; } }
 @media (prefers-reduced-motion: reduce) { .vs, .sheet, .card.sel img { animation: none; } }
 @media (max-width: 375px) { .bar .go { font-size: 28px; padding-right: 26px; } .bar .go::after { width: 38px; } }
+
+/* Kopfzeile: links ich, rechts der nächste Gegner */
+.top { flex-direction: column; gap: 5px; }
+.line { display: flex; gap: 4px; align-items: stretch; pointer-events: none; } .line > *, .rest > * { pointer-events: auto; }
+.duel { flex: 1 1 0; min-width: 0; height: 58px; background: var(--ink); display: flex; align-items: center; gap: 3px; text-align: left; border-bottom: 5px solid var(--kipp); overflow: hidden; }
+.duel.foe { border-color: var(--foe); flex-direction: row-reverse; text-align: right; }
+.duel img { width: 52px; height: 52px; flex: none; } .duel > span { flex: 1; min-width: 0; padding: 0 7px; display: grid; grid-template-columns: 1fr auto; align-items: end; }
+.duel.foe > span { grid-template-columns: auto 1fr; }
+.duel small { grid-column: 1 / -1; font-size: 13px; line-height: 1; white-space: nowrap; color: #221700; background: var(--kipp); justify-self: start; padding: 1px 4px 2px; margin-bottom: 4px; }
+.duel.foe small { background: var(--foe); justify-self: end; }
+.duel b { font: 900 21px/1 var(--dp); text-transform: uppercase; } .duel i { font: 900 21px/1 var(--dp); white-space: nowrap; } .duel.foe b { grid-area: 2 / 2; } .duel.foe i { grid-area: 2 / 1; justify-self: start; }
+.hrt { width: .72em; height: .72em; fill: #ff5a4a; margin-right: 3px; vertical-align: .02em; }
+.versus { align-self: center; font: 900 17px/1 var(--dp); text-transform: uppercase; color: #fff; text-shadow: 0 1px 0 var(--ink), 1px 0 0 var(--ink), -1px 0 0 var(--ink), 0 -1px 0 var(--ink); }
+.low { justify-content: space-between; }
+.wet { background: var(--ink); padding: 0 10px 1px; height: 36px; font-size: 16px; color: var(--dim); display: flex; gap: 7px; align-items: center; border-left: 6px solid #cfd6cd; } .wet b { font: 900 18px/1 var(--dp); text-transform: uppercase; color: var(--chalk); }
+.wet.regen { border-color: #58a8e0; } .wet.hitze { border-color: #ff8a30; } .wet.nebel { border-color: #9fb0ae; } .wet.eis { border-color: #b8f0ff; } .wet.magnet { border-color: #c58cf0; } .wet.springflut { border-color: #24b8a4; }
+.rest { display: flex; gap: 3px; align-items: center; } .rest small { font-size: 13px; text-shadow: 0 1px 2px #000; margin-right: 3px; }
+.rest .mate { height: 36px; border: 0; padding-right: 7px; opacity: .85; } .rest .mate.out { opacity: .4; } .rest .mate img { width: 32px; height: 32px; margin: 0; } .rest .mate i { font: 900 16px/1 var(--dp); }
+.fams { top: calc(116px + var(--stp)); }
+
+/* Wetterpfeile */
+u.wx { position: absolute; left: 4px; top: 4px; width: 0; height: 0; border: 9px solid transparent; z-index: 1; pointer-events: none; filter: drop-shadow(0 0 1px #000) drop-shadow(0 1px 0 #000); }
+u.wx.up { border-bottom: 13px solid var(--ok); border-top: 0; } u.wx.dn { border-top: 13px solid var(--foe); border-bottom: 0; }
+.plate p.good { color: var(--ok); } .plate p.bad { color: #ff8a73; }
+.acts { flex: none; display: grid; gap: 4px; } .acts .act { min-height: 40px; padding: 4px 10px; font-size: 16px; white-space: nowrap; } .act.forge { background: var(--kipp); color: #1a1304; }
+.fg { display: flex; align-items: center; gap: 10px; padding: 5px 12px 6px 6px; } .fg img { width: 64px; height: 64px; flex: none; } .fg span { font-size: 16px; line-height: 1.12; }
+.mini { display: flex; flex-wrap: wrap; gap: 2px 10px; } .mini span { display: flex; align-items: center; font-size: 15.5px; } .mini img { width: 34px; height: 34px; }
+.sq.wide { height: 46px; } .li { min-height: 30px; padding-left: 8px; }
+.flag { display: inline-block; font: 600 14px/1 var(--tx); background: var(--kipp); color: #221700; padding: 2px 6px 3px; margin-bottom: 6px; } .flag.foe { background: var(--foe); }
+
+/* Kampf: Namensschilder und beschädigte Waffen */
+.who { position: absolute; left: 0; top: 0; font: 900 17px/1 var(--dp); text-transform: uppercase; background: var(--foe); color: #220803; padding: 2px 6px 3px; pointer-events: none !important; } .who.me { background: var(--kipp); color: #1a1304; }
+.side { border-top: 4px solid var(--kipp); } .side.r { border-color: var(--foe); }
+.pip.worn { box-shadow: inset 0 0 0 2px var(--kipp); } .pip.worn img { opacity: .5; }
+.vs .wxl { border-top: 2px solid var(--line); padding-top: 7px; font-size: 17px; } .vs .wxl b { color: var(--kipp); }
+.score.me { box-shadow: inset 0 0 0 2px var(--kipp); }
+.go.nx { font-size: 26px; padding-right: 34px; }
+.lang { position: absolute; right: 10px; top: calc(12px + var(--stp)); background: var(--ink); height: 42px; padding: 0 13px; font-size: 17px; border-bottom: 4px solid var(--kipp); }
+.slot, .card { isolation: isolate; }
+.wet, .rest .mate i { white-space: nowrap; }
+.forge .nut { background: radial-gradient(circle, transparent 28%, #1a1304 30%); }
+.num.n-worn { font-size: 18px; animation-duration: 1.2s; }
+@media (max-width: 400px) { .rest small { display: none; } }
+@media (max-width: 370px) { .duel > span { padding: 0 5px; } .duel b, .duel i { font-size: 19px; } }
+.duel.foe { flex-grow: 1.3; }
+.duel b { overflow: hidden; } .duel.foe b { font-size: 19px; }
+@media (max-width: 400px) { .duel img { width: 46px; height: 46px; } .duel > span { padding: 0 4px; } .versus { font-size: 14px; } }
+#toast { width: max-content; }

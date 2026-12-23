@@ -1,11 +1,12 @@
 import { ARENA_BY_ID } from './arenas';
 import { Battle } from './battle';
 import {
-  allLocs, buy, canMerge, fits, getPart, mountPref, move, opponentOf, ROLL_COST, roll, sell, takeFreight, upgrade,
+  allLocs, autoMerge, buy, fits, forge, forgeCost, forgeOffers, getPart, mountPref, opponentOf, ROLL_COST, roll, sell, takeFreight, upgrade,
   type Match, type Pilot,
 } from './match';
 import { LEVEL_MOUNTS, PARTS, STAR_MULT, familyCounts, type Mount, type PartInst } from './parts';
 import { Rng, mixSeed } from './rng';
+import { weatherEffect } from './weather';
 
 export interface Profile {
   id: string; name: string; chassis: string; paint: [number, number]; number: string;
@@ -17,7 +18,7 @@ export interface Profile {
 export const PROFILES: Profile[] = [
   {
     id: 'rost', name: 'Rost', chassis: 'klotz', paint: [0xb5372a, 0x5b1d18], number: '88', style: 'Sucht Kontakt',
-    likes: { saege: 3, hammer: 2.2, harpune: 1.8, netz: 1.4, nitro: 1.4, platte: 1.2, kugelfisch: 1.5 }, drives: ['ketten', 'rallye'], mods: ['klette', 'rammbock', 'schwung', 'lenz'],
+    likes: { saege: 3, hammer: 2.2, harpune: 1.8, netz: 1.4, nitro: 1.2, platte: 1.8, kugelfisch: 1.7 }, drives: ['ketten', 'beine'], mods: ['klette', 'rammbock', 'schwung', 'lenz'],
     hello: ['Ich hab extra nachgeschliffen.', 'Komm ruhig näher.', 'Mein Blatt hat 24 Zähne. Du keinen.'], win: ['Späne fegst du selber weg.', 'Passt jetzt in den Kofferraum.'], lose: ['Blatt war stumpf. Zählt nicht.', 'Das war mein gutes Getriebe!'],
   },
   {
@@ -32,7 +33,7 @@ export const PROFILES: Profile[] = [
   },
   {
     id: 'amboss', name: 'Amboss', chassis: 'klotz', paint: [0x6d7780, 0x2d3439], number: '40t', style: 'Hält die Linie',
-    likes: { platte: 2.6, kugelfisch: 2.4, kran: 2.2, nagler: 1.8, schild: 1.6, hammer: 1.6 }, drives: ['ketten'], mods: ['schraeg', 'ballast', 'lenz', 'ersatz'],
+    likes: { platte: 2.6, kugelfisch: 2.4, kran: 2.2, nagler: 1.4, schild: 1.6, hammer: 1.6, moerser: 1.4 }, drives: ['ketten'], mods: ['schraeg', 'ballast', 'lenz', 'ersatz'],
     hello: ['Ich steh hier. Du auch gleich.', 'Bring Zeit mit.', 'Vierzig Tonnen. Leer.'], win: ['Ich hab kaum was gemerkt.', 'War das schon alles?'], lose: ['Hm. Doch was gemerkt.', 'Dann eben fünfzig Tonnen.'],
   },
   {
@@ -85,6 +86,15 @@ export function aiTurn(m: Match, p: Pilot) {
     if ((p.freeRoll || p.nuts >= ROLL_COST + 2) && rolls < (easy ? 1 : 5) && !saving) { rolls++; roll(m, p); continue; }
     break;
   }
+  // Ungeliebtes mit vielen Sternen umschmieden, das Wetter zählt mit.
+  if (!easy) {
+    const worth = (q: PartInst) => strength(prof, q) * (1 + 0.3 * weatherEffect(m.weather, PARTS[q.id]));
+    for (const l of allLocs(p)) {
+      const q = getPart(p, l); if (!q || q.star < 2 || p.forged || p.nuts < forgeCost(q)) continue;
+      const best = forgeOffers(m, p, l).map((id) => ({ ...q, id })).sort((a, b) => worth(b) - worth(a))[0];
+      if (best && worth(best) > worth(q) * 1.45) forge(m, p, l, best.id);
+    }
+  }
   arrange(p, prof);
   if (!easy) probe(m, p, rng, hard ? 7 : 3);
   p.lane = rng.int(3) - 1;
@@ -119,12 +129,7 @@ function dropWorst(p: Pilot, prof: Profile) {
 
 /** Verteilt die stärksten Teile auf die Plätze, der Rest bleibt auf der Bank. */
 function arrange(p: Pilot, prof: Profile) {
-  // Erst alles verschmelzen, was zusammenpasst.
-  const locs = allLocs(p);
-  for (let again = true; again;) {
-    again = false;
-    for (const a of locs) for (const b of locs) if (canMerge(getPart(p, a), getPart(p, b))) { move(p, a, b); again = true; }
-  }
+  autoMerge(p);
   const pool = [...Object.values(p.spec.mounts), p.spec.drive, ...p.bench].filter(Boolean) as PartInst[];
   const drives = pool.filter((q) => PARTS[q.id].kind === 'drive').sort((a, b) => strength(prof, b) - strength(prof, a));
   const slots = LEVEL_MOUNTS[p.spec.level];
@@ -152,7 +157,7 @@ function probe(m: Match, p: Pilot, rng: Rng, tries: number) {
   if (!o || slots.length < 2) return;
   const foe = m.seen[o.seat];
   const rate = () => {
-    const b = new Battle(structuredClone(p.spec), structuredClone(foe), ARENA_BY_ID[m.arena], 1234);
+    const b = new Battle(structuredClone(p.spec), structuredClone(foe), ARENA_BY_ID[m.arena], 1234, [0, 0], { weather: m.weather });
     const r = b.run();
     return r.hpFrac[0] - r.hpFrac[1];
   };

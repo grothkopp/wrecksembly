@@ -5,6 +5,8 @@ import {
   type BotSpec, type Mount, type PartInst,
 } from './parts';
 import { Rng, mixSeed } from './rng';
+import { WEATHERS, weatherEffect, type Weather } from './weather';
+import { L } from '../i18n';
 
 export const START_LIVES = 10;
 export const BENCH = 4;
@@ -29,6 +31,8 @@ export interface Pilot {
   freight: string[] | null;
   lane: number;
   record: ('s' | 'n' | 'u')[];
+  /** Umschmieden geht einmal pro Runde. */
+  forged: boolean;
 }
 
 export interface Pairing { a: number; b: number; copy: boolean }
@@ -43,11 +47,14 @@ export interface Match {
   seen: BotSpec[];
   /** Bauphase abgeschlossen, Kampf steht fest. Schützt beim Neuladen vor doppelter Auszahlung. */
   locked: boolean;
+  weather: Weather;
 }
 
 export type Loc = { k: 'bench'; i: number } | { k: 'mount'; m: Mount } | { k: 'drive' } | { k: 'shop'; i: number };
 export type Outcome = { ok: true; merged?: PartInst; at?: Loc } | { ok: false; why: string };
 const fail = (why: string): Outcome => ({ ok: false, why });
+const short = (n: number) => L(`Dir fehlen ${n} Muttern.`, `You are ${n} nuts short.`);
+const wrongSlot = (id: string) => (PARTS[id].kind === 'drive' ? L('Ein Fahrwerk gehört unter den Bot.', 'A drive goes under the bot.') : L('Hier passt nur ein Fahrwerk.', 'Only a drive fits here.'));
 
 export function emptySpec(chassis: string): BotSpec {
   return { chassis, level: 1, mounts: {}, drive: null, mods: [] };
@@ -57,7 +64,7 @@ function newPilot(seat: number, name: string, profile: string, chassis: string, 
   return {
     seat, name, profile, human, lives: START_LIVES, nuts: 0, place: 0, spec: emptySpec(chassis),
     bench: Array(BENCH).fill(null), shop: Array(SHOP).fill(null), frozen: false, upCost: UPGRADE_COST[1],
-    freeRoll: false, rng: mixSeed(seed, 77, seat), freight: null, lane: 0, record: [],
+    freeRoll: false, rng: mixSeed(seed, 77, seat), freight: null, lane: 0, record: [], forged: false,
   };
 }
 
@@ -65,7 +72,7 @@ export function newMatch(seed: number, human: { name: string; chassis: string } 
   const pilots: Pilot[] = [];
   if (human) pilots.push(newPilot(0, human.name, 'spieler', human.chassis, true, seed));
   for (const r of rivals) pilots.push(newPilot(pilots.length, r.name, r.profile, r.chassis, false, seed));
-  const m: Match = { v: 1, seed, round: 0, uid: 1, difficulty, pilots, pairs: [], arena: 'dock', phase: 'shop', cycle: 0, last: [], seen: [], locked: false };
+  const m: Match = { v: 1, seed, round: 0, uid: 1, difficulty, pilots, pairs: [], arena: 'dock', phase: 'shop', cycle: 0, last: [], seen: [], locked: false, weather: 'klar' };
   startRound(m);
   return m;
 }
@@ -101,7 +108,7 @@ function drawPart(m: Match, p: Pilot, rng: Rng): string {
   const tier = r < odds[0] ? 1 : r < odds[0] + odds[1] ? 2 : 3;
   const own = new Set([...Object.values(p.spec.mounts), p.spec.drive, ...p.bench].filter(Boolean).map((q) => q!.id));
   // Offene Duplikathilfe, für Mensch und KI gleich.
-  return rng.weighted(SHOP_PARTS.filter((d) => d.tier === tier), (d) => (own.has(d.id) ? 3 : 1) * (d.kind === 'drive' && p.spec.drive && p.spec.drive.id !== d.id ? 0.5 : 1)).id;
+  return rng.weighted(SHOP_PARTS.filter((d) => d.tier === tier), (d) => (own.has(d.id) ? 2.2 : 1) * (d.kind === 'drive' && p.spec.drive && p.spec.drive.id !== d.id ? 0.5 : 1)).id;
 }
 
 export function fillShop(m: Match, p: Pilot) {
@@ -124,9 +131,12 @@ function startRound(m: Match) {
   const rng = new Rng(mixSeed(m.seed, 11, m.round));
   m.arena = m.round === 1 ? ARENAS[0].id : rng.pick(ARENAS).id;
   m.pairs = pairings(m);
+  // Runde eins ist klar, danach kommt in drei von vier Runden neues Wetter.
+  m.weather = m.round === 1 || rng.next() < 0.25 ? 'klar' : rng.pick(WEATHERS.filter((w) => w !== m.weather));
   for (const p of alive(m)) {
     p.nuts += income(m.round) + (p.spec.mods.includes('lohn') ? 2 : 0) + (p.record.at(-1) === 'n' ? 1 : 0);
     if (m.round > 1 && p.spec.level < MAX_LEVEL) p.upCost = Math.max(1, p.upCost - 1);
+    p.forged = false;
     p.freeRoll = p.spec.mods.includes('rabatt');
     if (p.frozen) {
       const r = new Rng(p.rng);
@@ -163,15 +173,23 @@ export function allLocs(p: Pilot): Loc[] {
   return [{ k: 'drive' }, ...LEVEL_MOUNTS[p.spec.level].map((m): Loc => ({ k: 'mount', m })), ...p.bench.map((_, i): Loc => ({ k: 'bench', i }))];
 }
 
-/** Nach einer Fusion zieht passendes Material von der Bank automatisch nach. */
-function cascade(p: Pilot, at: Loc) {
+/**
+ * Gleiche Teile mit gleich vielen Sternen verschmelzen immer von selbst, egal ob montiert oder
+ * auf der Bank. Das Ergebnis bleibt am Bot, wenn eines der beiden dort saß.
+ */
+export function autoMerge(p: Pilot): { part: PartInst; at: Loc } | null {
+  let last: { part: PartInst; at: Loc } | null = null;
   for (;;) {
-    const cur = getPart(p, at)!;
-    const i = p.bench.findIndex((b, j) => !(at.k === 'bench' && at.i === j) && canMerge(b, cur));
-    if (i < 0) return;
-    p.bench[i] = null; cur.star++;
+    const locs = allLocs(p); let hit = false;
+    for (let i = 0; i < locs.length && !hit; i++) for (let j = i + 1; j < locs.length; j++) {
+      const a = getPart(p, locs[i]), b = getPart(p, locs[j]);
+      if (!canMerge(a, b)) continue;
+      setPart(p, locs[j], null); a!.star++; last = { part: a!, at: locs[i] }; hit = true; break;
+    }
+    if (!hit) return last;
   }
 }
+const settled = (p: Pilot, at: Loc): Outcome => { const g = autoMerge(p); return g ? { ok: true, merged: g.part, at: g.at } : { ok: true, at }; };
 
 /** Wohin ein Kauf ohne Zielangabe geht. */
 export function autoTarget(p: Pilot, id: string): Loc | null {
@@ -190,21 +208,26 @@ export function autoTarget(p: Pilot, id: string): Loc | null {
 
 export function buy(m: Match, p: Pilot, i: number, to?: Loc): Outcome {
   const id = p.shop[i];
-  if (!id) return fail('Dieser Platz ist leer.');
+  if (!id) return fail(L('Dieser Platz ist leer.', 'This spot is empty.'));
   const cost = PARTS[id].cost;
-  if (p.nuts < cost) return fail(`Dir fehlen ${cost - p.nuts} Muttern.`);
+  if (p.nuts < cost) return fail(short(cost - p.nuts));
   const target = to ?? autoTarget(p, id);
-  if (!target) return fail('Bank voll. Verkaufe oder montiere erst etwas.');
-  if (!fits(id, target, p.spec)) return fail(PARTS[id].kind === 'drive' ? 'Ein Fahrwerk gehört unter den Bot.' : 'Hier passt nur ein Fahrwerk.');
+  if (!target) return fail(L('Bank voll. Verkaufe oder montiere erst etwas.', 'Bench full. Sell or mount something first.'));
+  if (!fits(id, target, p.spec)) return fail(wrongSlot(id));
   const inst: PartInst = { uid: m.uid++, id, star: 1 };
   const cur = getPart(p, target);
-  if (canMerge(cur, inst)) {
-    cur!.star++; p.nuts -= cost; p.shop[i] = null; cascade(p, target);
-    return { ok: true, merged: cur!, at: target };
+  // Passendes Gegenstück irgendwo: direkt verschmelzen, auch wenn alles belegt ist.
+  const twin = allLocs(p).find((l) => canMerge(getPart(p, l), inst));
+  if (twin) {
+    const t = getPart(p, twin)!; t.star++; p.nuts -= cost; p.shop[i] = null;
+    const g = autoMerge(p), part = g?.part ?? t, at = g?.at ?? twin;
+    // Auf den Bot gezogen, das Gegenstück lag aber auf der Bank: Ergebnis kommt an den gewünschten Platz.
+    if (to && to.k !== 'bench' && at.k === 'bench') { move(p, at, to); return { ok: true, merged: part, at: to }; }
+    return { ok: true, merged: part, at };
   }
   if (cur) {
     const b = p.bench.findIndex((x) => !x);
-    if (b < 0) return fail('Bank voll, das alte Teil hat keinen Platz.');
+    if (b < 0) return fail(L('Bank voll, das alte Teil hat keinen Platz.', 'Bench full, no room for the old part.'));
     p.bench[b] = cur;
   }
   setPart(p, target, inst); p.nuts -= cost; p.shop[i] = null;
@@ -213,40 +236,40 @@ export function buy(m: Match, p: Pilot, i: number, to?: Loc): Outcome {
 
 export function move(p: Pilot, from: Loc, to: Loc): Outcome {
   const a = getPart(p, from);
-  if (!a || from.k === 'shop' || to.k === 'shop') return fail('Hier ist nichts.');
+  if (!a || from.k === 'shop' || to.k === 'shop') return fail(L('Hier ist nichts.', 'Nothing here.'));
   if (sameLoc(from, to)) return { ok: true };
-  if (!fits(a.id, to, p.spec)) return fail(PARTS[a.id].kind === 'drive' ? 'Ein Fahrwerk gehört unter den Bot.' : 'Hier passt nur ein Fahrwerk.');
+  if (!fits(a.id, to, p.spec)) return fail(wrongSlot(a.id));
   const b = getPart(p, to);
   if (canMerge(a, b)) {
-    setPart(p, from, null); b!.star++; cascade(p, to);
-    return { ok: true, merged: b!, at: to };
+    setPart(p, from, null); b!.star++;
+    const g = autoMerge(p); return { ok: true, merged: g?.part ?? b!, at: g?.at ?? to };
   }
-  if (b && !fits(b.id, from, p.spec)) return fail('Tausch geht hier nicht.');
+  if (b && !fits(b.id, from, p.spec)) return fail(L('Tausch geht hier nicht.', 'Cannot swap here.'));
   setPart(p, to, a); setPart(p, from, b);
-  return { ok: true, at: to };
+  return settled(p, to);
 }
 
 export const sellValue = (q: PartInst) => Math.max(1, Math.floor(PARTS[q.id].cost * 2 ** (q.star - 1) * 0.6));
 export function sell(p: Pilot, l: Loc): Outcome {
   const q = getPart(p, l);
-  if (!q || l.k === 'shop') return fail('Hier ist nichts.');
+  if (!q || l.k === 'shop') return fail(L('Hier ist nichts.', 'Nothing here.'));
   p.nuts += sellValue(q); setPart(p, l, null);
   return { ok: true };
 }
 export function roll(m: Match, p: Pilot): Outcome {
-  if (!p.freeRoll && p.nuts < ROLL_COST) return fail('Keine Mutter mehr für neue Ware.');
+  if (!p.freeRoll && p.nuts < ROLL_COST) return fail(L('Keine Mutter mehr für neue Ware.', 'No nuts left for new stock.'));
   if (p.freeRoll) p.freeRoll = false; else p.nuts -= ROLL_COST;
   fillShop(m, p);
   return { ok: true };
 }
 export function upgrade(p: Pilot): Outcome {
-  if (p.spec.level >= MAX_LEVEL) return fail('Der Rahmen ist voll ausgebaut.');
-  if (p.nuts < p.upCost) return fail(`Für den Ausbau fehlen ${p.upCost - p.nuts} Muttern.`);
+  if (p.spec.level >= MAX_LEVEL) return fail(L('Der Rahmen ist voll ausgebaut.', 'The frame is fully built.'));
+  if (p.nuts < p.upCost) return fail(short(p.upCost - p.nuts));
   p.nuts -= p.upCost; p.spec.level++; p.upCost = UPGRADE_COST[p.spec.level] ?? 0;
   return { ok: true };
 }
 export function takeFreight(m: Match, p: Pilot, id: string): Outcome {
-  if (!p.freight?.includes(id)) return fail('Diese Fracht gibt es nicht.');
+  if (!p.freight?.includes(id)) return fail(L('Diese Fracht gibt es nicht.', 'No such cargo.'));
   p.freight = null; p.spec.mods.push(id);
   if (id === 'lohn') p.nuts += 2;
   if (id === 'rabatt') p.freeRoll = true;
@@ -256,8 +279,31 @@ export function takeFreight(m: Match, p: Pilot, id: string): Outcome {
       const b = p.bench.findIndex((x) => !x);
       if (b >= 0) p.bench[b] = { uid: m.uid++, id: d.id, star: 2 }; else p.nuts += 2;
     }
+    autoMerge(p);
   }
   return { ok: true };
+}
+
+export const forgeCost = (q: PartInst) => q.star;
+/**
+ * Umschmieden: ein Teil gegen ein anderes mit gleich vielen Sternen tauschen. Drei Vorschläge,
+ * fest pro Runde und Teil. Der erste passt nach Möglichkeit zum Wetter.
+ */
+export function forgeOffers(m: Match, p: Pilot, l: Loc): string[] {
+  const q = getPart(p, l); if (!q || l.k === 'shop') return [];
+  const def = PARTS[q.id], r = new Rng(mixSeed(m.seed, 53, m.round, p.seat, q.uid, q.star));
+  const pool = r.shuffle(SHOP_PARTS.filter((d) => d.id !== q.id && (d.kind === 'drive') === (def.kind === 'drive') && d.tier <= Math.min(3, def.tier + 1)));
+  const lead = pool.find((d) => weatherEffect(m.weather, d) > 0);
+  return [...(lead ? [lead] : []), ...pool.filter((d) => d !== lead)].slice(0, 3).map((d) => d.id);
+}
+export function forge(m: Match, p: Pilot, l: Loc, id: string): Outcome {
+  const q = getPart(p, l);
+  if (!q || !forgeOffers(m, p, l).includes(id)) return fail(L('Das gibt die Esse nicht her.', 'The forge cannot make that.'));
+  if (p.forged) return fail(L('Die Esse ist kalt. Nächste Runde wieder.', 'The forge is cold. Try again next round.'));
+  if (p.nuts < forgeCost(q)) return fail(short(forgeCost(q) - p.nuts));
+  p.nuts -= forgeCost(q); p.forged = true;
+  setPart(p, l, { uid: m.uid++, id, star: q.star });
+  return settled(p, l);
 }
 
 // ---------- Runde auswerten ----------
@@ -271,7 +317,7 @@ export const battleSeed = (m: Match, pair: Pairing) => mixSeed(m.seed, 5, m.roun
 
 export function createBattle(m: Match, pair: Pairing, flip = false): Battle {
   const A = m.pilots[flip ? pair.b : pair.a], B = m.pilots[flip ? pair.a : pair.b];
-  return new Battle(structuredClone(A.spec), structuredClone(B.spec), ARENA_BY_ID[m.arena], battleSeed(m, pair), [A.lane, B.lane]);
+  return new Battle(structuredClone(A.spec), structuredClone(B.spec), ARENA_BY_ID[m.arena], battleSeed(m, pair), [A.lane, B.lane], { weather: m.weather });
 }
 
 /** Übernimmt alle Ergebnisse gleichzeitig, wie in docs/Turnier.md festgelegt. */

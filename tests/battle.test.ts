@@ -1,3 +1,4 @@
+import type { Weather } from '../src/sim/weather';
 import { describe, expect, it } from 'vitest';
 import { ARENAS, TEST_ARENA } from '../src/sim/arenas';
 import { Battle, TIME_LIMIT, describeTactic } from '../src/sim/battle';
@@ -50,5 +51,25 @@ describe('Kampf', () => {
     expect(SHOP_PARTS).toHaveLength(24); expect(new Set(SHOP_PARTS.map((p) => p.id)).size).toBe(24);
     for (const f of ['werft', 'raffinerie', 'umspannwerk', 'fischerei']) expect(SHOP_PARTS.filter((p) => p.fam === f)).toHaveLength(6);
     expect(PARTS.basiskanone.cost).toBe(0);
+  });
+});
+
+describe('Halten und Wetter', () => {
+  it('Waffen reißen nie ab, Technik schon', () => {
+    let worn = 0, broke = 0;
+    for (let i = 0; i < 12; i++) {
+      const { log, f } = trace(bot('keil', 3, { roof: 'laser', front: 'saege', rear: 'platte', left: 'nagler' }), bot('klotz', 3, { roof: 'raketen', front: 'hammer', left: 'schild', rear: 'flammer' }), i);
+      for (const l of log) { if (l.includes('"worn"')) worn++; if (l.includes('"break"')) { broke++; expect(/platte|schild/.test(l)).toBe(true); } }
+      for (const b of f.bots) for (const p of b.parts) if (!['platte', 'schild'].includes(p.def.id)) expect(p.broken).toBe(false);
+    }
+    expect(worn).toBeGreaterThan(0); expect(broke).toBeGreaterThan(0);
+  });
+  it('die Platte bleibt auf ihrer Seite', () => {
+    const f = new Battle(bot('keil', 1, { front: 'platte' }), bot('klotz', 1, { roof: 'laser' }), ARENAS[0], 4); while (!f.result) { f.step(); for (const p of f.bots[0].parts) if (p.def.id === 'platte') expect(p.aim).toBeCloseTo(0, 5); }
+  });
+  it('Regen halbiert den Flammer, Nebel kappt die Reichweite, Springflut kommt früh', () => {
+    const mk = (id: string, weather: Weather) => new Battle(bot('keil', 1, { front: id }), bot('klotz', 1, {}), ARENAS[0], 1, [0, 0], { weather });
+    const p = (id: string, w: Weather) => mk(id, w).bots[0].parts.find((q) => q.def.id === id)!;
+    expect(p('flammer', 'regen').dps).toBeCloseTo(p('flammer', 'klar').dps / 2, 3); expect(p('laser', 'nebel').reach).toBeLessThan(3.7); expect(mk('laser', 'springflut').tideStart).toBe(8);
   });
 });

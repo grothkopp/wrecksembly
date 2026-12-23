@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROFILES, aiTurn } from '../src/sim/ai';
-import { buy, createBattle, lifeLoss, move, newMatch, opponentOf, resolveRound, sell, type Match } from '../src/sim/match';
+import { allLocs, autoMerge, buy, createBattle, forge, forgeOffers, getPart, lifeLoss, move, newMatch, opponentOf, resolveRound, sell, type Match } from '../src/sim/match';
 import type { PartInst } from '../src/sim/parts';
 
 const fresh = (seed = 1): Match => newMatch(seed, { name: 'Du', chassis: 'keil' }, PROFILES.slice(0, 3).map((p) => ({ name: p.name, profile: p.id, chassis: p.chassis })), 'normal');
@@ -62,5 +62,36 @@ describe('Werkstatt', () => {
   });
   it('KI kennt die geheime Bank des Gegners nicht', () => {
     const a = fresh(3), b = fresh(3); b.pilots[0].bench[0] = part(5000, 'rail', 4); aiTurn(a, a.pilots[1]); aiTurn(b, b.pilots[1]); expect(b.pilots[1]).toEqual(a.pilots[1]);
+  });
+  it('gleiche Teile finden sich immer: Bank und Bank, Bank und Bot, alles voll', () => {
+    const m = fresh(), p = m.pilots[0]; p.nuts = 9; p.bench[0] = part(901, 'laser'); p.shop = ['laser', null, null, null];
+    expect(buy(m, p, 0)).toMatchObject({ merged: { star: 2 } }); expect(p.bench.filter(Boolean)).toHaveLength(1);
+    // Zwei ★★ auf der Bank warten auf das montierte ★★ und ★★★: Kaskade landet am Bot.
+    p.spec.mounts.front = part(902, 'laser', 3); p.bench[1] = part(903, 'laser', 2); autoMerge(p);
+    expect(p.spec.mounts.front).toMatchObject({ id: 'laser', star: 4 }); expect(p.bench.every((q) => !q)).toBe(true);
+    p.spec.level = 1; p.spec.mounts = { roof: part(904, 'nagler'), front: part(905, 'saege') }; p.bench = [part(906, 'netz'), part(907, 'minen'), part(908, 'platte'), part(909, 'frost')]; p.shop = ['saege', 'netz', null, null];
+    expect(buy(m, p, 0).ok).toBe(true); expect(p.spec.mounts.front!.star).toBe(2); expect(buy(m, p, 1).ok).toBe(true); expect(p.bench[0]!.star).toBe(2);
+  });
+  it('das dritte Teil bleibt liegen, das vierte macht ★★★ am Bot', () => {
+    const m = fresh(), p = m.pilots[0]; p.nuts = 20; p.spec.mounts.front = part(901, 'saege', 2); p.shop = ['saege', 'saege', null, null];
+    buy(m, p, 0, { k: 'bench', i: 0 }); expect(p.bench[0]!.star).toBe(1); buy(m, p, 1); expect(p.spec.mounts.front!.star).toBe(3); expect(p.bench[0]).toBeNull();
+  });
+  it('auf den Bot gezogen landet die Fusion mit der Bank am Bot', () => {
+    const m = fresh(), p = m.pilots[0]; p.nuts = 9; p.bench[2] = part(901, 'saege'); p.shop[0] = 'saege';
+    buy(m, p, 0, { k: 'mount', m: 'front' }); expect(p.spec.mounts.front!.star).toBe(2); expect(p.bench[2]).toBeNull();
+  });
+  it('umschmieden: gleiche Sterne, einmal pro Runde, Fahrwerk bleibt Fahrwerk', () => {
+    const m = fresh(), p = m.pilots[0]; p.nuts = 9; p.spec.mounts.front = part(901, 'saege', 3); p.spec.drive = part(902, 'ketten', 2); const at = { k: 'mount', m: 'front' } as const;
+    const o = forgeOffers(m, p, at); expect(new Set(o).size).toBe(3); expect(o).not.toContain('saege'); expect(forgeOffers(m, p, at)).toEqual(o);
+    expect(forgeOffers(m, p, { k: 'drive' }).every((id) => ['rallye', 'kissen', 'beine'].includes(id))).toBe(true);
+    expect(forge(m, p, at, 'saege').ok).toBe(false); expect(forge(m, p, at, o[0]).ok).toBe(true); expect(p.nuts).toBe(6); expect(p.spec.mounts.front).toMatchObject({ id: o[0], star: 3 });
+    expect(forge(m, p, { k: 'drive' }, 'beine').ok).toBe(false);
+  });
+  it('nach einem KI-Zug liegt nirgends ein verschmelzbares Paar', () => {
+    const m = fresh(9); for (let r = 0; r < 5; r++) { for (const p of m.pilots.slice(1)) { aiTurn(m, p); const k = allLocs(p).map((l) => getPart(p, l)).filter((q) => q && q.star < 4).map((q) => q!.id + q!.star); expect(new Set(k).size).toBe(k.length); } resolveRound(m, m.pairs.map((pair) => ({ pair, result: res(-1, 0, 0), maxHp: [100, 100] }))); }
+  });
+  it('Wetter: Runde eins klar, nie zweimal dasselbe', () => {
+    const m = fresh(4), w = [m.weather]; for (let r = 0; r < 8; r++) { resolveRound(m, m.pairs.map((pair) => ({ pair, result: res(-1, 0, 0), maxHp: [100, 100] }))); w.push(m.weather); }
+    expect(w[0]).toBe('klar'); expect(w.some((x) => x !== 'klar')).toBe(true); w.forEach((x, i) => { if (i && x !== 'klar') expect(x).not.toBe(w[i - 1]); });
   });
 });
