@@ -55,7 +55,7 @@ export class App {
   private battle: Battle | null = null; private test = false; private speed = 1; private hintDone = new Set<number>();
   private others: { pair: Match['pairs'][number]; result: Battle['result'] & object; maxHp: [number, number] }[] = [];
   private flags = { firstBreak: '', netted: 0, dodged: 0, tide: false };
-  private W = 0; private H = 0; private told = 0;
+  private W = 0; private H = 0; private told = 0; private lastSec = 0; private alarmed = false;
 
   constructor() {
     try { Object.assign(this.meta, JSON.parse(localStorage.getItem(META) ?? '{}')); } catch { /* neuer Stand */ }
@@ -92,9 +92,9 @@ export class App {
 
   // ---------- Startseite ----------
   private showTitle() {
-    this.screen = 'title'; this.stage.endFight(); audio.setMood('shop'); this.sel = null; $('sockets').innerHTML = ''; $('modal').innerHTML = '';
+    this.screen = 'title'; this.stage.endFight(); audio.setMood('shop'); audio.ambience('klar'); this.sel = null; $('sockets').innerHTML = ''; $('modal').innerHTML = '';
     const c = CHASSIS[this.meta.chassis], M = this.meta;
-    $('ui').innerHTML = `<div class="title"><h1>Wreck<span>sembly</span></h1><p>${L('Bau ihn. Lass ihn los. Bau ihn um.', 'Build it. Let it loose. Build it better.')}</p></div><button class="lang" data-a="lang" lang="${L('en', 'de')}">${L('English', 'Deutsch')}</button>
+    $('ui').innerHTML = `<div class="title"><h1>Wreck<span>sembly</span></h1><p>${L('Bau ihn. Lass ihn los. Bau ihn um.', 'Build it. Let it loose. Build it better.')}</p></div><button class="lang" data-a="lang" lang="${L('en', 'de')}">${L('English', 'Deutsch')}</button>${spk()}
       <div class="deck"><div class="pick"><button data-a="ch-" aria-label="${L('Vorheriger Rumpf', 'Previous hull')}">‹</button><div><h2>${c.name}</h2><p>${c.perk}</p></div><button data-a="ch+" aria-label="${L('Nächster Rumpf', 'Next hull')}">›</button></div>
       <div class="paints">${PAINTS.map((p, i) => `<button data-a="paint${i}" class="${i === M.paint ? 'on' : ''}" style="--c:${hex(p.main)}" aria-label="${L('Lack', 'Paint')} ${i + 1}"></button>`).join('')}</div>
       <div class="seg">${(['leicht', 'normal', 'schwer'] as Difficulty[]).map((d) => `<button data-a="diff-${d}" class="${M.diff === d ? 'on' : ''}">${{ leicht: L('Leicht', 'Easy'), normal: 'Normal', schwer: L('Schwer', 'Hard') }[d]}</button>`).join('')}</div>
@@ -116,7 +116,7 @@ export class App {
 
   // ---------- Werkstatt ----------
   private showShop() {
-    this.screen = 'shop'; this.stage.endFight(); this.test = false; audio.setMood('shop'); this.sel = null; $('nums').innerHTML = '';
+    this.screen = 'shop'; this.stage.endFight(); this.test = false; audio.setMood('shop'); audio.ambience(this.m!.weather); this.sel = null; $('nums').innerHTML = '';
     this.render(); this.measure();
     if (this.me.freight) this.showFreight(); else $('modal').innerHTML = '';
     // Neues Wetter einmal ansagen, danach steht es oben links.
@@ -200,7 +200,11 @@ export class App {
   private after(o: Outcome, sound: string, pulse?: Loc) {
     if (!o.ok) { audio.play('no'); this.toast(o.why); return false; }
     const at = o.at ?? pulse; this.hintDone.add(this.m!.round);
-    if (o.merged) { audio.play('merge'); buzz([15, 25, 40]); this.toast(`${PARTS[o.merged.id].name} ${stars(o.merged.star)}`, true); } else audio.play(sound);
+    if (o.merged) { audio.play(sound === 'forge' ? 'forge' : 'merge', { rate: 1 + (o.merged.star - 2) * 0.12 }); buzz([15, 25, 40]); this.toast(`${PARTS[o.merged.id].name} ${stars(o.merged.star)}`, true); }
+    else {
+      audio.play(sound); const q = o.at && o.at.k !== 'bench' && ['buy', 'mount'].includes(sound) ? getPart(this.me, o.at) : null, fam = q && PARTS[q.id].fam;
+      if (fam) audio.play(fam, { delay: 0.1 });
+    }
     this.sel = null; this.save(); this.render(at?.k === 'mount' ? at.m : at?.k === 'drive' ? 'drive' : undefined); return true;
   }
   private tap(l: Loc) {
@@ -256,6 +260,9 @@ export class App {
     app.addEventListener('click', (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (t && !(t as HTMLButtonElement).disabled) this.action(t.dataset.a!); });
     // Tastatur: Enter auf einem Platz wirkt wie Antippen.
     app.addEventListener('keydown', (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-loc]'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const k = t.dataset.loc!; this.tap(parseLoc(k)); document.querySelector<HTMLElement>(`[data-loc="${k}"]`)?.focus(); } });
+    // Auf dem Handy zählt erst das Loslassen als Berührung, die den Ton freigibt.
+    for (const t of ['pointerup', 'touchend', 'keydown']) window.addEventListener(t, () => audio.unlock(), { capture: true, passive: true });
+    for (const t of ['input', 'change'] as const) app.addEventListener(t, (e) => { const q = e.target as HTMLInputElement; if (q.dataset?.vol) this.slide(q, t === 'change'); });
     document.addEventListener('contextmenu', (e) => e.preventDefault());
   }
   private dropAt(x: number, y: number, from = this.drag?.loc): string | null {
@@ -274,14 +281,14 @@ export class App {
     if (a.startsWith('ch')) { const k = Object.keys(CHASSIS), i = k.indexOf(this.meta.chassis); this.meta.chassis = k[(i + (a === 'ch+' ? 1 : 3)) % 4]; audio.play('mount'); this.save(); this.showTitle(); this.stage.showShop(this.titleSpec(), this.paintOf(0), 'all'); return; }
     if (a.startsWith('paint')) { this.meta.paint = Number(a.slice(5)); audio.play('pick'); this.save(); this.showTitle(); return; }
     if (a.startsWith('diff-')) { this.meta.diff = a.slice(5) as Difficulty; audio.play('pick'); this.save(); this.showTitle(); return; }
-    if (a.startsWith('who')) { audio.play('radio'); this.inspect(Number(a.slice(3))); return; }
-    if (a.startsWith('fam-')) { this.famInfo(); return; }
+    if (a.startsWith('who')) { { const q = this.m!.pilots[Number(a.slice(3))]; if (q.human) audio.play('open'); else audio.play('radio', { rate: voice(q.profile) }); } this.inspect(Number(a.slice(3))); return; }
+    if (a.startsWith('fam-')) { audio.play(a.slice(4)); this.famInfo(); return; }
     if (a.startsWith('mod-')) { const q = MOD_BY_ID[a.slice(4)]; this.toast(`${q.name}: ${q.text}`, true); return; }
     if (a.startsWith('take-')) { takeFreight(this.m!, p!, a.slice(5)); audio.play('level'); buzz(30); $('modal').innerHTML = ''; this.save(); this.render('all'); return; }
-    if (a.startsWith('forge-')) { const id = a.slice(6), l = this.sel; if (l && this.after(forge(this.m!, p!, l, id), 'merge')) $('modal').innerHTML = ''; return; }
+    if (a.startsWith('forge-')) { const id = a.slice(6), l = this.sel; if (l && this.after(forge(this.m!, p!, l, id), 'forge')) $('modal').innerHTML = ''; return; }
     switch (a) {
       case 'forge': if (this.sel) this.forgeSheet(this.sel); break;
-      case 'weather': audio.play('radio'); this.weatherSheet(); break;
+      case 'weather': audio.play('open'); this.weatherSheet(); break;
       case 'lang': {
         const l: Lang = getLang() === 'de' ? 'en' : 'de'; this.meta.lang = l; applyLang(l); audio.play('tick'); this.save();
         if (this.screen === 'title') this.showTitle(); else { this.render(); this.menu(); } break;
@@ -290,7 +297,7 @@ export class App {
       case 'buy': if (this.sel?.k === 'shop') this.after(buy(this.m!, p!, this.sel.i), 'buy'); break;
       case 'sell': if (this.sel) this.after(sell(p!, this.sel), 'sell'); break;
       case 'roll': this.after(roll(this.m!, p!), 'roll'); break;
-      case 'lock': p!.frozen = !p!.frozen; audio.play('tick'); this.save(); this.render(); break;
+      case 'lock': p!.frozen = !p!.frozen; audio.play('lock'); this.save(); this.render(); break;
       case 'up': { const o = upgrade(p!); if (this.after(o, 'level')) { this.render('all'); buzz(40); } break; }
       case 'test': this.testRun(); break;
       case 'go': this.lockIn(); break;
@@ -299,10 +306,11 @@ export class App {
       case 'back': this.showShop(); break;
       case 'again': this.fight(true); break;
       case 'next': this.commit(); break;
-      case 'close': $('modal').innerHTML = ''; audio.play('tick'); break;
-      case 'menu': this.menu(); break;
-      case 'help': this.help(); break;
-      case 'mute': audio.unlock(); audio.toggle(); this.menu(); break;
+      case 'close': this.closeSheet(); audio.play('close'); break;
+      case 'menu': audio.play('open'); this.menu(); break;
+      case 'sound': audio.play('open'); if (this.screen === 'fight') this.stage.paused = true; this.soundSheet(); break;
+      case 'help': audio.play('open'); this.help(); break;
+      case 'mute': audio.change({ on: !audio.set.on }); audio.play('pick'); this.showSound(); break;
       case 'quit': this.m = null; this.save(); this.showTitle(); break;
       case 'title': this.showTitle(); break;
     }
@@ -310,7 +318,26 @@ export class App {
 
   // ---------- Tafeln ----------
   private sheet(html: string, shade = true) { this.toastT = 0; $('toast').className = ''; $('modal').innerHTML = `${shade ? '<div class="shade" data-a="close"></div>' : ''}<div class="sheet">${html}</div>`; }
-  private menu() { this.sheet(`<h1 style="margin-bottom:12px">${L('Pause', 'Paused')}</h1><div class="seg"><button data-a="lang" class="${getLang() === 'de' ? 'on' : ''}" ${getLang() === 'de' ? 'disabled' : ''}>Deutsch</button><button data-a="lang" class="${getLang() === 'en' ? 'on' : ''}" ${getLang() === 'en' ? 'disabled' : ''}>English</button></div><div class="seg"><button data-a="mute">${audio.muted ? L('Ton ist aus', 'Sound is off') : L('Ton ist an', 'Sound is on')}</button><button data-a="help">${L('So geht’s', 'How to play')}</button></div><div class="two"><button class="sq" data-a="quit"><b>${L('Aufgeben', 'Give up')}</b>${L('zur Startseite', 'to the start page')}</button><button class="go" data-a="close">${L('Weiter', 'Resume')}</button></div>`); }
+  private menu() { this.sheet(`<h1 style="margin-bottom:12px">${L('Pause', 'Paused')}</h1><div class="seg"><button data-a="lang" class="${getLang() === 'de' ? 'on' : ''}" ${getLang() === 'de' ? 'disabled' : ''}>Deutsch</button><button data-a="lang" class="${getLang() === 'en' ? 'on' : ''}" ${getLang() === 'en' ? 'disabled' : ''}>English</button></div>${this.soundPanel()}<button class="sq wide" style="width:100%;margin-bottom:8px" data-a="help"><b>${L('So geht’s', 'How to play')}</b></button><div class="two"><button class="sq" data-a="quit"><b>${L('Aufgeben', 'Give up')}</b>${L('zur Startseite', 'to the start page')}</button><button class="go" data-a="close">${L('Weiter', 'Resume')}</button></div>`); }
+  /** Regler für den Ton, im Menü und auf der eigenen Tafel. */
+  private soundPanel(): string {
+    const s = audio.set, row = (k: 'vol' | 'sfx' | 'music', name: string) => { const v = Math.round(s[k] * 100); return `<label class="vol"><span>${name}</span><input type="range" min="0" max="100" step="5" value="${v}" data-vol="${k}" style="--v:${v}%" aria-label="${name}"><output>${v}</output></label>`; };
+    return `<div class="sound ${s.on ? '' : 'off'}" id="sound"><button class="ton" data-a="mute" role="switch" aria-checked="${s.on}">${speaker(s.on)}<b>${L('Ton', 'Sound')}</b><i>${s.on ? L('an', 'on') : L('aus', 'off')}</i></button>${row('vol', L('Gesamt', 'Overall'))}${row('sfx', L('Effekte', 'Effects'))}${row('music', L('Musik', 'Music'))}</div>`;
+  }
+  private soundSheet() { this.sheet(`<h1 style="margin-bottom:12px">${L('Ton', 'Sound')}</h1>${this.soundPanel()}<button class="go wide" data-a="close">${L('Fertig', 'Done')}</button>`); }
+  /** Regler und Lautsprecherknöpfe nachziehen, ohne die Tafel neu aufzubauen. */
+  private showSound() {
+    const s = audio.set, box = document.getElementById('sound'); if (box) { const had = box.contains(document.activeElement); box.outerHTML = this.soundPanel(); if (had) document.querySelector<HTMLElement>('#sound .ton')?.focus(); }
+    for (const e of document.querySelectorAll('.spk')) e.innerHTML = speaker(s.on);
+  }
+  private slide(e: HTMLInputElement, done: boolean) {
+    const k = e.dataset.vol as 'vol' | 'sfx' | 'music', v = Number(e.value) / 100, was = audio.set.on;
+    // Wer am Regler dreht, will etwas hören.
+    audio.change(was ? { [k]: v } : { [k]: v, on: true }); e.style.setProperty('--v', `${e.value}%`); e.nextElementSibling!.textContent = e.value;
+    if (!was) { document.getElementById('sound')?.classList.remove('off'); const t = document.querySelector('#sound .ton')!; t.setAttribute('aria-checked', 'true'); t.innerHTML = `${speaker(true)}<b>${L('Ton', 'Sound')}</b><i>${L('an', 'on')}</i>`; for (const q of document.querySelectorAll('.spk')) q.innerHTML = speaker(true); }
+    if (k !== 'music') audio.play(done ? 'mount' : 'tick');
+  }
+  private closeSheet() { $('modal').innerHTML = ''; this.stage.paused = false; }
   private help() {
     const li = (h: string, t: string) => `<div class="li" style="--fc:var(--kipp)"><div><b>${h}</b><br>${t}</div></div>`;
     this.sheet(`<h1>${L('So geht’s', 'How to play')}</h1><div class="list">${[
@@ -360,7 +387,7 @@ export class App {
     b.bots[1].hp = b.bots[1].maxHp = 600; b.bots[1].y = -2.5; b.bots[1].parts = [];
     this.test = true; this.screen = 'fight'; this.battle = b; this.sel = null; $('sockets').innerHTML = '';
     $('ui').innerHTML = `<div class="top"><div class="round st" style="color:var(--kipp)">${L('Probelauf', 'Test run')}</div></div><div class="ctrl"><div class="tick">${describeTactic(this.me.spec, this.m!.weather).label}. ${cap(describeTactic(this.me.spec, this.m!.weather).detail)}.</div><button data-a="back">${L('Zurück', 'Back')}</button></div>`;
-    this.measure(); this.stage.speed = 1;
+    this.measure(); this.stage.speed = 1; audio.play('radio');
     this.stage.startFight(b, 'dock', [this.paintOf(0), { main: 0x8d8f86, dark: 0x3b4244, number: '?', eye: 0x553322 }], this.hooks(), { dummy: true, limit: 9, intro: 0.5 });
   }
   /** Bauphase beenden: erst bauen die KI-Piloten, dann steht der Kampf fest. */
@@ -373,14 +400,14 @@ export class App {
     const m = this.m!, pair = m.pairs.find((q) => q.a === 0 || (q.b === 0 && !q.copy))!, flip = pair.a !== 0;
     const foe = flip ? pair.a : pair.b;
     if (!replay) this.others = m.pairs.filter((q) => q !== pair).map((q) => { const b = createBattle(m, q); return { pair: q, result: b.run(), maxHp: [b.bots[0].maxHp, b.bots[1].maxHp] }; });
-    const b = createBattle(m, pair, flip); this.battle = b; this.test = false; this.screen = 'fight'; this.flags = { firstBreak: '', netted: 0, dodged: 0, tide: false };
+    const b = createBattle(m, pair, flip); this.battle = b; this.test = false; this.screen = 'fight'; this.flags = { firstBreak: '', netted: 0, dodged: 0, tide: false }; this.lastSec = 0; this.alarmed = false;
     $('sockets').innerHTML = ''; $('modal').innerHTML = ''; $('nums').innerHTML = ''; this.ticker = '';
     const q = m.pilots[foe], prof = PROFILE_BY_ID[q.profile];
     const side = (i: 0 | 1, name: string) => `<div class="side ${i ? 'r' : ''}"><h3><span>${esc(name)}</span><small id="hpn${i}"></small></h3><div class="hp"><u id="hu${i}"></u><i id="hi${i}"></i></div><div class="pips">${b.bots[i].parts.map((p, j) => `<div class="pip" id="pp${i}-${j}" style="--h:1"><img alt="" src="${this.stage.icon(p.def.id, p.star)}"></div>`).join('')}</div></div>`;
     $('ui').innerHTML = `<div class="hud">${side(0, L('Du', 'You'))}<div class="clock" id="clock">${b.tideStart}</div>${side(1, nameOf(q))}</div><div class="vs" id="vs" style="--c:${hex(this.paintOf(foe).main)}"><h1>${esc(nameOf(q))}</h1><p>${q$(prof.hello[(m.round + foe) % 3])}</p>${m.weather === 'klar' ? '' : `<p class="wxl"><b>${weatherName(m.weather)}</b> ${weatherText(m.weather)}</p>`}</div><div class="who me" id="who0">${L('Du', 'You')}</div><div class="who" id="who1">${esc(nameOf(q))}</div>
-      <div class="ctrl" style="visibility:hidden"><div class="tick" id="tick"></div><button data-a="speed" class="${this.speed > 1 ? 'on' : ''}">${this.speed}×</button><button data-a="skip" aria-label="${L('Zum Ergebnis', 'Skip to result')}">»</button></div>`;
+      <div class="ctrl" style="visibility:hidden"><div class="tick" id="tick"></div><button data-a="speed" class="${this.speed > 1 ? 'on' : ''}">${this.speed}×</button>${spk()}<button data-a="skip" aria-label="${L('Zum Ergebnis', 'Skip to result')}">»</button></div>`;
     this.toastT = 0; $('toast').className = '';
-    this.measure(); audio.setMood('fight'); audio.play('radio'); this.stage.speed = this.speed;
+    this.measure(); audio.setMood('fight', 0, m.round - 1); audio.ambience(m.weather); audio.play('radio', { rate: voice(q.profile), delay: 0.25 }); this.stage.speed = this.speed;
     this.stage.startFight(b, m.arena, [this.paintOf(0), this.paintOf(foe)], this.hooks(), { intro: replay ? 0.6 : 2 });
   }
   private hooks() {
@@ -400,7 +427,7 @@ export class App {
       hi.style.transform = $(`hu${i}`).style.transform = `scaleX(${k})`; $(`hpn${i}`).textContent = String(Math.max(0, Math.ceil(s.hp)));
       s.parts.forEach((p, j) => { const e = $(`pp${i}-${j}`); e.style.setProperty('--h', String(p.broken ? 0 : p.hp / p.maxHp)); e.classList.toggle('off', p.broken); e.classList.toggle('worn', p.worn); });
     }
-    const left = b.tideStart - b.time, c = $('clock'); c.textContent = left > 0 ? String(Math.ceil(left)) : L('Flut', 'Tide'); c.classList.toggle('hot', left <= 3); if (left <= 0) c.style.fontSize = '22px';
+    const left = b.tideStart - b.time, c = $('clock'); c.textContent = left > 0 ? String(Math.ceil(left)) : L('Flut', 'Tide'); c.classList.toggle('hot', left <= 3); { const n = Math.ceil(left); if (n !== this.lastSec) { this.lastSec = n; if (n > 0 && n <= 3 && !b.result) audio.play('count', { rate: n === 1 ? 1.33 : 1 }); } if (!this.alarmed && !b.result && b.bots[0].hp < b.bots[0].maxHp * 0.25) { this.alarmed = true; audio.play('alarm'); } } if (left <= 0) c.style.fontSize = '22px';
     if (this.tickT > 0 && this.ticker) { $('tick').textContent = this.ticker; }
   }
   private say(t: string) { this.ticker = t; this.tickT = 2.4; }
@@ -416,13 +443,13 @@ export class App {
     else if (e.t === 'boom' && e.kind === 'barrel') this.say(L('Fass hochgegangen!', 'Barrel went up!'));
     else if (e.t === 'dead') this.say(e.side === 0 ? L('Du bist Schrott.', 'You are scrap.') : L(`${foe} ist Schrott.`, `${foe} is scrap.`));
   }
-  private skip() { const b = this.battle; if (!b || this.test) return; const f = this.stage.fight; if (!f || f.ended) return; b.run(); f.ended = true; this.stage.showWreck(); audio.play('dead'); audio.sawLevel(0); this.result(b); }
+  private skip() { const b = this.battle; if (!b || this.test) return; const f = this.stage.fight; if (!f || f.ended) return; b.run(); f.ended = true; this.stage.showWreck(); audio.setMood('off'); audio.play('dead'); audio.hush(); this.result(b); }
 
   private result(b: Battle) {
     const m = this.m!, r = b.result!, pair = m.pairs.find((q) => q.a === 0 || (q.b === 0 && !q.copy))!, foe = m.pilots[pair.a === 0 ? pair.b : pair.a], prof = PROFILE_BY_ID[foe.profile];
     // Vorschau der Wertung auf einer Kopie, gebucht wird erst mit „Weiter“.
     const c = structuredClone(m), rep = resolveRound(c, this.collect(b)), mine = rep.find((x) => x.pair.a === pair.a && x.pair.b === pair.b)!, loss = pair.a === 0 ? mine.lossA : mine.lossB, foeLoss = pair.a === 0 ? mine.lossB : mine.lossA;
-    const win = r.winner === 0; audio.play(win ? 'win' : 'lose'); audio.setMood('off'); if (!win) buzz([60, 40, 60]);
+    const win = r.winner === 0; audio.play(win ? 'win' : 'lose', { delay: 0.15 }); audio.play('radio', { rate: voice(foe.profile), delay: 2.3 }); audio.setMood('rest', 2.8); if (!win) buzz([60, 40, 60]);
     const me = b.bots[0], w = b.bots[r.winner === 1 ? 1 : 0], hp = Math.max(0, Math.round(w.hp));
     const fn = esc(nameOf(foe)), lead = r.winner < 0 ? L('Beide Schrott. Beide verlieren 1 Leben.', 'Both scrapped. Both lose 1 life.')
       : win ? L(`Dir bleiben ${hp} von ${w.maxHp} Rumpf. ${fn} verliert ${foeLoss ? `${foeLoss} Leben` : 'nichts, das war nur eine Kopie'}.`, `You have ${hp} of ${w.maxHp} hull left. ${fn} loses ${foeLoss ? lifeWord(foeLoss) : 'nothing, that was only a copy'}.`)
@@ -456,10 +483,10 @@ export class App {
   }
   private finale() {
     const m = this.m!, place = this.me.place || 1, M = this.meta; M.games++; if (place === 1) M.wins++; M.best = M.best ? Math.min(M.best, place) : place;
-    const wins = this.me.record.filter((x) => x === 's').length; audio.setMood('shop'); audio.play(place === 1 ? 'win' : 'lose');
+    const wins = this.me.record.filter((x) => x === 's').length; audio.setMood('shop', place === 1 ? 4.2 : 2.6); audio.ambience('klar'); audio.play(place === 1 ? 'champion' : 'lose');
     this.stage.endFight(); this.screen = 'title'; $('nums').innerHTML = ''; this.stage.showShop(this.me.spec, this.paintOf(0), 'all'); this.stage.showArc(null, null);
     const line = place === 1 ? L('Der Hafen gehört dir.', 'The harbor is yours.') : place === 2 ? L('Knapp. Einer war besser verschraubt.', 'Close. One was bolted together better.') : place === 3 ? L('Immerhin nicht als Erster versenkt.', 'At least you were not the first to sink.') : L('Als Erster versenkt. Den Schrott holt morgen jemand ab.', 'First to sink. Someone will pick up the scrap tomorrow.');
-    $('ui').innerHTML = `<div class="title"><h1 style="${place === 1 ? '' : 'color:var(--foe)'}">${L('Platz', 'Place')} ${place}</h1><p>${line}</p></div><div class="deck"><div class="scores">${[...m.pilots].sort((a, b) => (a.place || 1) - (b.place || 1)).map((q) => `<div class="score" style="--c:${hex(this.paintOf(q.seat).main)}"><img alt="" src="${this.stage.portrait(q.spec, this.paintOf(q.seat))}"><b>${q.place || 1}.</b> ${esc(nameOf(q))}</div>`).join('')}</div><p style="font-size:18px;margin-bottom:10px">${m.pilots[0].record.length} ${L('Runden', 'rounds')}, ${wins} ${L('Siege', wins === 1 ? 'win' : 'wins')}.</p><div class="two"><button class="sq" data-a="title"><b>${L('Startseite', 'Start page')}</b>${L('Rumpf wählen', 'choose a hull')}</button><button class="go" data-a="start">${L('Nochmal', 'Again')}</button></div><div style="height:8px"></div></div>`;
+    $('ui').innerHTML = `<div class="title"><h1 style="${place === 1 ? '' : 'color:var(--foe)'}">${L('Platz', 'Place')} ${place}</h1><p>${line}</p></div>${spk()}<div class="deck"><div class="scores">${[...m.pilots].sort((a, b) => (a.place || 1) - (b.place || 1)).map((q) => `<div class="score" style="--c:${hex(this.paintOf(q.seat).main)}"><img alt="" src="${this.stage.portrait(q.spec, this.paintOf(q.seat))}"><b>${q.place || 1}.</b> ${esc(nameOf(q))}</div>`).join('')}</div><p style="font-size:18px;margin-bottom:10px">${m.pilots[0].record.length} ${L('Runden', 'rounds')}, ${wins} ${L('Siege', wins === 1 ? 'win' : 'wins')}.</p><div class="two"><button class="sq" data-a="title"><b>${L('Startseite', 'Start page')}</b>${L('Rumpf wählen', 'choose a hull')}</button><button class="go" data-a="start">${L('Nochmal', 'Again')}</button></div><div style="height:8px"></div></div>`;
     localStorage.removeItem(SAVE); try { localStorage.setItem(META, JSON.stringify(M)); } catch { /* egal */ } this.measure();
   }
 
@@ -471,6 +498,10 @@ export class App {
   }
 }
 
+const speaker = (on: boolean) => `<svg viewBox="0 0 24 20" aria-hidden="true"><path class="f" d="M2 7h4l6-5v16l-6-5H2z"/>${on ? '<path d="M15.5 6.5q2.5 3.5 0 7M18.5 3.5q5 6.5 0 13"/>' : '<path d="M16 7l6 6M22 7l-6 6"/>'}</svg>`;
+const spk = () => `<button class="spk" data-a="sound" aria-label="${L('Ton', 'Sound')}">${speaker(audio.set.on)}</button>`;
+/** Jeder Pilot funkt in seiner Stimmlage. */
+const voice = (id: string) => 0.72 + (Math.max(0, PROFILES.findIndex((p) => p.id === id)) / Math.max(1, PROFILES.length - 1)) * 0.75;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 function statLine(d: PartDef, star: number): string {
   const x = STAR_MULT[star], y = POWER_MULT[star], out: string[] = [];

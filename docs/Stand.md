@@ -1,4 +1,4 @@
-# Stand 1.3 und Abweichungen vom Konzept
+# Stand 1.4 und Abweichungen vom Konzept
 
 ## Was anders ist
 
@@ -42,8 +42,20 @@ Unverändert: vier Teilnehmer, zehn Leben, Rotation mit Kopien, Lebensabzug nach
 - Vier passende Waffen gewinnen bei ihrem Wetter öfter als bei klarem Himmel, meist um 10 bis 20 Punkte. Weil das Wetter erst zu Beginn der Runde feststeht, kann man es nicht vorausplanen.
 - Beste Vierer je Baureihe gegen vier zufällige Waffen: Werft, Umspannwerk und Fischerei 96 bis 97 %, Raffinerie 47 %. Raffinerie brennt jetzt heißer und liegt bei 60 %.
 
+## Ton
+
+Alles entsteht im Browser, es gibt keine Audiodateien und damit keine Lizenzfragen.
+
+- `sounds.ts` beschreibt jeden Klang als Rezept, `dsp.ts` rechnet ihn in Zahlen um, ein Worker bereitet beim Start alle vor.
+- Jede Waffe klingt eigen, mehr Sterne klingen tiefer und voller. Geräusche kommen von der Seite, auf der sie passieren.
+- Fahrwerke, Säge, Hafen und Wetter laufen als Dauerklänge. Jeder Pilot funkt in eigener Stimmlage.
+- `music.ts` enthält Noten in e-Moll: Dub in der Werkstatt, dieselbe Tonart schneller im Kampf. Tonart und Einstieg wechseln je Runde. Schichten kommen dazu, wenn ein Rumpf unter 60 % oder 25 % fällt oder die Flut kommt.
+- Regler für Gesamt, Effekte und Musik samt Schalter: im Menü, auf der Startseite und im Kampf (hält ihn an). Gespeichert in `wr-sound-1`.
+- Der Schalter „Ton aus“ stellt auch die Vibration ab.
+
 ## Offen
 
+- Der Ton ist nur gemessen, nicht mit Ohren abgemischt: Passen die Lautstärken zueinander, vor allem auf Handylautsprechern?
 - Versteht man nach einer Niederlage, welches Teil man umsetzen will?
 - Ist „Normal“ für Menschen zu leicht oder zu schwer? KI gegen KI sagt darüber nichts.
 - Die Baureihe Raffinerie ist noch die schwächste, bei den Teilen der Mörser.

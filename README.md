@@ -4,7 +4,7 @@ Baue aus wenigen Teilen einen Kampfroboter, probiere ihn in der Werkstatt aus un
 
 **Spielen:** [grothkopp.github.io/wrecksembly](https://grothkopp.github.io/wrecksembly/) · am besten auf dem Handy im Hochformat, über „Zum Home-Bildschirm“ auch im Vollbild und offline.
 
-**Stand 1.3.** Deutsch und Englisch, umschaltbar im Menü. Eine ganze Partie gegen drei KI-Piloten, 24 Teile, vier Rümpfe, sechs Gegner, drei Arenen. Läuft vollständig im Browser, ohne Konto und ohne Server.
+**Stand 1.4.** Mit Musik und Soundeffekten, regelbar im Menü. Deutsch und Englisch, umschaltbar im Menü. Eine ganze Partie gegen drei KI-Piloten, 24 Teile, vier Rümpfe, sechs Gegner, drei Arenen. Läuft vollständig im Browser, ohne Konto und ohne Server.
 
 ## So spielt es sich
 
@@ -27,7 +27,7 @@ npm run build      # Typprüfung und dist/
 | `src/sim` | Regeln ohne Grafik: Teile, Kampf (30 Schritte/s, mit Seed wiederholbar), Shop und Turnier, KI |
 | `src/render` | Three.js, niedrige Auflösung mit Umrissen, alle Modelle aus Code |
 | `src/ui` | Bedienung, Tafeln, Speichern im Browser |
-| `src/audio.ts` | Klänge und Musik, live erzeugt |
+| `src/audio` | Klänge und Musik, im Browser berechnet, ohne Audiodateien |
 
 [Was vom Konzept abweicht und warum](docs/Stand.md) · [GitHub Pages](docs/Pages.md)
 

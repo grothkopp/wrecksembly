@@ -25,7 +25,7 @@ interface FightState {
   b: Battle; views: [BotView, BotView]; world: ArenaWorld; fx: Fx; hooks: FightHooks;
   acc: number; prev: [Pose, Pose]; slow: number; slowT: number; stop: number; shake: number; endT: number; ended: boolean; dummy: boolean; intro: number;
   shots: Map<number, THREE.Object3D>; mines: Map<number, THREE.Object3D>; sawT: number; skid: number; numAcc: [{ v: number; t: number }, { v: number; t: number }];
-  skyT: number; banks: THREE.Mesh[];
+  skyT: number; banks: THREE.Mesh[]; wet: [boolean, boolean];
   limit: number; tension: { m: THREE.Mesh; t: number; from: 0 | 1; mount: Mount }[];
 }
 let hazeTex: THREE.CanvasTexture | null = null;
@@ -147,12 +147,12 @@ export class Stage {
     const pose = (i: 0 | 1): Pose => ({ x: b.bots[i].x, y: b.bots[i].y, a: b.bots[i].a });
     views.forEach((v, i) => { const p = pose(i as 0 | 1); v.place(p.x, p.y, p.a); });
     if (o.dummy) views[1].group.add(new Kit().cyl(0.5, 0.05, 0, 1.75, 0, 0xf4efe2, { axis: 'x', seg: 16 }).cyl(0.34, 0.06, 0, 1.75, 0, 0xc23b2a, { axis: 'x', seg: 16 }).cyl(0.15, 0.07, 0, 1.75, 0, 0xf4efe2, { axis: 'x', seg: 12 }).box(0.06, 1, 0.06, -0.04, 1, 0, 0x74471f).mesh(shared));
-    this.fight = { b, views, world, fx, hooks, acc: 0, prev: [pose(0), pose(1)], slow: 1, slowT: 0, stop: 0, shake: 0, endT: 0, ended: false, dummy: !!o.dummy, intro: o.intro ?? 1.5, shots: new Map(), mines: new Map(), sawT: 0, skid: 0, numAcc: [{ v: 0, t: 0 }, { v: 0, t: 0 }], limit: o.limit ?? 99, skyT: 0, banks: [], tension: [] };
+    this.fight = { b, views, world, fx, hooks, acc: 0, prev: [pose(0), pose(1)], slow: 1, slowT: 0, stop: 0, shake: 0, endT: 0, ended: false, dummy: !!o.dummy, intro: o.intro ?? 1.5, shots: new Map(), mines: new Map(), sawT: 0, skid: 0, numAcc: [{ v: 0, t: 0 }, { v: 0, t: 0 }], limit: o.limit ?? 99, skyT: 0, banks: [], wet: [false, false], tension: [] };
     this.camInit = false; this.paused = false;
   }
   endFight() {
     const f = this.fight; if (!f) return;
-    audio.sawLevel(0); f.views.forEach((v) => v.dispose()); f.world.dispose(); this.fight = null; this.camInit = false; this.pipe.grade.uSat.value = 1; this.pipe.grade.uTint.value.set(1, 1, 1);
+    audio.hush(); f.views.forEach((v) => v.dispose()); f.world.dispose(); this.fight = null; this.camInit = false; this.pipe.grade.uSat.value = 1; this.pipe.grade.uTint.value.set(1, 1, 1);
   }
   /** Nach dem Überspringen: nur das Ende zeigen. */
   showWreck() { const f = this.fight; if (!f) return; f.intro = 0; f.acc = 0; f.prev = f.b.bots.map((s) => ({ x: s.x, y: s.y, a: s.a })) as [Pose, Pose]; for (const e of [...f.b.events]) if (e.t === 'dead') this.handle(e); f.endT = 1; f.slowT = 0; while (f.b.ring > 0 && f.world.ringNow < f.b.ring) f.world.breakRing(f.world.ringNow + 1); }
@@ -163,37 +163,40 @@ export class Stage {
     f.hooks.onNumber(((p.x + 1) / 2) * this.cssW, ((1 - p.y) / 2) * this.cssH, text ?? String(Math.max(1, Math.round(v))), cls);
   }
 
+  /** Wo im Bild etwas passiert, dort kommt es auch aus den Lautsprechern. */
+  private panAt(x: number, y: number): number { return new THREE.Vector3(x, 0.5, y).project(this.cam).x * 0.95; }
   private handle(e: Ev) {
     const f = this.fight!, { fx, views, b } = f; const v = new THREE.Vector3(), w = new THREE.Vector3();
+    const snd = (n: string, x: number, y: number, o: { rate?: number; vol?: number; delay?: number } = {}) => audio.play(n, { pan: this.panAt(x, y), ...o });
     switch (e.t) {
       case 'shot': {
         const view = views[e.side], p = view.part(e.mount); if (p) p.kick = 1; view.muzzle(e.mount, v);
-        const big = 1 + e.star * 0.15;
-        if (e.kind === 'gun') { const nail = p?.id === 'nagler'; audio.play(nail ? 'nail' : 'gun'); fx.flash(v.x, v.y, v.z, (nail ? 0.1 : 0.2) * big, 0xffdf80, 0.07); if (!nail) { fx.smoke(v.x, v.y, v.z, 2, 0xc9c6b8, 0.08); view.tiltZ += 0.05; } else fx.puff(v.x, v.y, v.z, 1, { c: 0xf2c14e, v: 1.6, up: 2, s: 0.04, life: 0.5, glow: 0.3 }); }
-        else if (e.kind === 'flame') { audio.play('flame'); fx.puff(v.x, v.y, v.z, 4 + e.star, { c: [0xfff0a0, 0xffa030, 0xf0501a], dir: e.a, spread: 0.6, v: 7, up: 0.8, s: 0.15 * big, life: 0.34, g: -2, grow: 0.9, glow: 1, drag: 2.5 }); }
-        else if (e.kind === 'mortar') { audio.play('mortar'); fx.flash(v.x, v.y, v.z, 0.3 * big, 0xffc060, 0.1); fx.smoke(v.x, v.y, v.z, 6); view.tiltZ -= 0.12; f.shake += 0.06; }
-        else if (e.kind === 'rocket') { audio.play('rocket'); fx.smoke(v.x, v.y, v.z, 3, 0xd8d4c6, 0.12); }
-        else if (e.kind === 'net') { audio.play('net'); fx.puff(v.x, v.y, v.z, 5, { c: 0xdff5e4, dir: e.a, spread: 0.8, v: 4, up: 1, s: 0.06 }); }
-        else if (e.kind === 'harpoon') { audio.play('harpoon'); view.tiltZ += 0.08; }
-        else if (e.kind === 'frost') { audio.play('frost'); fx.puff(v.x, v.y, v.z, 6, { c: [ICE, 0xffffff], dir: e.a, spread: 0.9, v: 3, up: 0.8, s: 0.07, glow: 0.6, g: 1 }); }
-        else if (e.kind === 'hammer') { audio.play('hammer'); f.shake += 0.28; f.stop = Math.max(f.stop, 0.05); fx.ring(v.x, v.z, 1.3, 0xffffff, 0.25, 0.4); buzz(18); }
-        else if (e.kind === 'spring') { audio.play('spring'); f.shake += 0.15; fx.ring(v.x, v.z, 1.2, 0xffd060, 0.3, 0.3); }
-        else if (e.kind === 'nitro') { audio.play('nitro'); }
+        const big = 1 + e.star * 0.15, say = (n: string) => snd(n, v.x, v.z, { rate: 1.05 - e.star * 0.055, vol: 0.92 + e.star * 0.08 });
+        if (e.kind === 'gun') { const nail = p?.id === 'nagler'; say(nail ? 'nail' : 'gun'); fx.flash(v.x, v.y, v.z, (nail ? 0.1 : 0.2) * big, 0xffdf80, 0.07); if (!nail) { fx.smoke(v.x, v.y, v.z, 2, 0xc9c6b8, 0.08); view.tiltZ += 0.05; } else fx.puff(v.x, v.y, v.z, 1, { c: 0xf2c14e, v: 1.6, up: 2, s: 0.04, life: 0.5, glow: 0.3 }); }
+        else if (e.kind === 'flame') { say('flame'); fx.puff(v.x, v.y, v.z, 4 + e.star, { c: [0xfff0a0, 0xffa030, 0xf0501a], dir: e.a, spread: 0.6, v: 7, up: 0.8, s: 0.15 * big, life: 0.34, g: -2, grow: 0.9, glow: 1, drag: 2.5 }); }
+        else if (e.kind === 'mortar') { say('mortar'); fx.flash(v.x, v.y, v.z, 0.3 * big, 0xffc060, 0.1); fx.smoke(v.x, v.y, v.z, 6); view.tiltZ -= 0.12; f.shake += 0.06; }
+        else if (e.kind === 'rocket') { say('rocket'); fx.smoke(v.x, v.y, v.z, 3, 0xd8d4c6, 0.12); }
+        else if (e.kind === 'net') { say('net'); fx.puff(v.x, v.y, v.z, 5, { c: 0xdff5e4, dir: e.a, spread: 0.8, v: 4, up: 1, s: 0.06 }); }
+        else if (e.kind === 'harpoon') { say('harpoon'); view.tiltZ += 0.08; }
+        else if (e.kind === 'frost') { say('frost'); fx.puff(v.x, v.y, v.z, 6, { c: [ICE, 0xffffff], dir: e.a, spread: 0.9, v: 3, up: 0.8, s: 0.07, glow: 0.6, g: 1 }); }
+        else if (e.kind === 'hammer') { say('hammer'); f.shake += 0.28; f.stop = Math.max(f.stop, 0.05); fx.ring(v.x, v.z, 1.3, 0xffffff, 0.25, 0.4); buzz(18); }
+        else if (e.kind === 'spring') { say('spring'); f.shake += 0.15; fx.ring(v.x, v.z, 1.2, 0xffd060, 0.3, 0.3); }
+        else if (e.kind === 'nitro') { say('nitro'); }
         break;
       }
       case 'beam': {
-        const view = views[e.side], p = view.part(e.mount); if (p) p.kick = 1; view.muzzle(e.mount, v); w.set(e.x2, 0.55, e.y2);
-        if (e.kind === 'laser') { audio.play('laser'); fx.beam(v, w, VOLT, 0.09 + e.star * 0.035, 0.17); fx.sparks(w.x, w.y, w.z, 6, undefined, [VOLT, 0xffffff]); fx.flash(v.x, v.y, v.z, 0.16, VOLT, 0.1); }
-        else if (e.kind === 'rail') { audio.play('rail'); const d = w.clone().sub(v).normalize(); fx.beam(v, w.clone().addScaledVector(d, 5), 0x9fe8ff, 0.22 + e.star * 0.05, 0.4); fx.ring(w.x, w.z, 1.4, VOLT, 0.35, 0.5); fx.sparks(w.x, w.y, w.z, 16, undefined, [VOLT, 0xffffff]); f.shake += 0.35; f.stop = Math.max(f.stop, 0.06); buzz(20); }
-        else { audio.play('tesla'); for (let i = 0; i < Math.min(3, e.star); i++) fx.bolt(v, w, VOLT, 0.06); fx.sparks(w.x, w.y, w.z, 4, undefined, [VOLT, 0xffffff]); }
+        const view = views[e.side], p = view.part(e.mount); if (p) p.kick = 1; view.muzzle(e.mount, v); w.set(e.x2, 0.55, e.y2); snd(e.kind, v.x, v.z, { rate: 1.05 - e.star * 0.055, vol: 0.92 + e.star * 0.08 });
+        if (e.kind === 'laser') { fx.beam(v, w, VOLT, 0.09 + e.star * 0.035, 0.17); fx.sparks(w.x, w.y, w.z, 6, undefined, [VOLT, 0xffffff]); fx.flash(v.x, v.y, v.z, 0.16, VOLT, 0.1); }
+        else if (e.kind === 'rail') { const d = w.clone().sub(v).normalize(); fx.beam(v, w.clone().addScaledVector(d, 5), 0x9fe8ff, 0.22 + e.star * 0.05, 0.4); fx.ring(w.x, w.z, 1.4, VOLT, 0.35, 0.5); fx.sparks(w.x, w.y, w.z, 16, undefined, [VOLT, 0xffffff]); f.shake += 0.35; f.stop = Math.max(f.stop, 0.06); buzz(20); }
+        else { for (let i = 0; i < Math.min(3, e.star); i++) fx.bolt(v, w, VOLT, 0.06); fx.sparks(w.x, w.y, w.z, 4, undefined, [VOLT, 0xffffff]); }
         break;
       }
       case 'hit': {
         const view = views[e.side];
-        if (e.kind === 'bounce') { this.number(e.side, 0, 'n-block', L('PRALLT AB', 'BOUNCED')); audio.play('clank'); fx.sparks(e.x, 0.6, e.y, 6); break; }
-        if (e.blocked) { view.shieldPulse = 1; audio.play('clank'); }
+        if (e.kind === 'bounce') { this.number(e.side, 0, 'n-block', L('PRALLT AB', 'BOUNCED')); snd('zing', e.x, e.y); fx.sparks(e.x, 0.6, e.y, 6); break; }
+        if (e.blocked) { view.shieldPulse = 1; snd('guard', e.x, e.y); }
         else {
-          if (e.dmg >= 4) { if (e.dmg >= 7 && view.flash <= 0) view.flash = 1; view.tiltX += (Math.random() - 0.5) * 0.12; audio.play(e.part && ['platte', 'kugelfisch'].includes(view.part(e.part)?.id ?? '') ? 'clank' : 'hit'); }
+          if (e.dmg >= 4) { if (e.dmg >= 7 && view.flash <= 0) view.flash = 1; view.tiltX += (Math.random() - 0.5) * 0.12; snd(e.part && ['platte', 'kugelfisch'].includes(view.part(e.part)?.id ?? '') ? 'clank' : e.dmg >= 18 ? 'hitBig' : 'hit', e.x, e.y); }
           if (e.kind === 'saw') { const dir = Math.atan2(e.y - view.group.position.z, e.x - view.group.position.x); fx.sparks(e.x, 0.5, e.y, 5, dir); f.sawT = 0.3; f.shake = Math.max(f.shake, 0.05); }
           else if (e.kind === 'gun' || e.kind === 'harpoon') fx.sparks(e.x, 0.5, e.y, e.dmg > 5 ? 6 : 2);
           else if (e.kind === 'frost') fx.puff(e.x, 0.5, e.y, 10, { c: [ICE, 0xffffff], v: 2.6, s: 0.09, glow: 0.4 });
@@ -203,33 +206,33 @@ export class Stage {
         break;
       }
       case 'break': {
-        const view = views[e.side], p = view.part(e.mount); audio.play('break'); buzz(35); f.shake += 0.3; f.stop = Math.max(f.stop, 0.09);
+        const view = views[e.side], p = view.part(e.mount); snd('break', view.group.position.x, view.group.position.z); buzz(35); f.shake += 0.3; f.stop = Math.max(f.stop, 0.09);
         if (p) { p.group.getWorldPosition(v); const g = partIconGroup(e.id, p.star); g.position.copy(v); g.rotation.y = -view.group.rotation.y; fx.toss(g, e.a + (Math.random() - 0.5), 4); fx.boom(v.x, v.z, 0.45); p.broken = true; p.group.visible = false; }
         this.number(e.side, 0, e.side === 0 ? 'n-lost' : 'n-break', `${PARTS[e.id].name} ${L('ab', 'off')}!`); break;
       }
       case 'worn': {
-        const p = views[e.side].part(e.mount); audio.play('break'); f.shake += 0.15;
+        const p = views[e.side].part(e.mount), at = views[e.side].group.position; snd('worn', at.x, at.z); f.shake += 0.15;
         if (p) { p.group.getWorldPosition(v); fx.sparks(v.x, v.y + 0.3, v.z, 14); fx.smoke(v.x, v.y + 0.3, v.z, 5); }
         this.number(e.side, 0, e.side === 0 ? 'n-lost n-worn' : 'n-break n-worn', `${PARTS[e.id].name} ${L('beschädigt', 'damaged')}`); break;
       }
-      case 'reattach': { audio.play('mount'); const p = views[e.side].part(e.mount); if (p) { p.broken = false; p.group.visible = true; p.pop = 1; } break; }
-      case 'boom': { fx.boom(e.x, e.y, e.r); audio.play('boom'); f.shake += e.r * 0.13; if (e.kind === 'barrel') buzz(30); break; }
-      case 'crate': { const m = f.world.crates.get(e.id); f.world.dropCrate(e.id); if (m) { audio.play('crate'); fx.puff(e.x, 0.5, e.y, 14, { c: e.kind === 'container' ? [0x2f6d86, 0x1f4d60] : [0xa9713c, 0x74471f, 0xc48a4e], v: 3, up: 3.4, s: 0.17, life: 1.1 }); } break; }
-      case 'mine': break;
+      case 'reattach': { const at = views[e.side].group.position; snd('repair', at.x, at.z); const p = views[e.side].part(e.mount); if (p) { p.broken = false; p.group.visible = true; p.pop = 1; } break; }
+      case 'boom': { fx.boom(e.x, e.y, e.r); snd(e.kind === 'barrel' ? 'bigboom' : e.kind === 'rocket' || e.r < 0.5 ? 'pop' : 'boom', e.x, e.y); if (e.kind === 'mine') snd('splash', e.x, e.y, { vol: 0.7 }); f.shake += e.r * 0.13; if (e.kind === 'barrel') buzz(30); break; }
+      case 'crate': { const m = f.world.crates.get(e.id); f.world.dropCrate(e.id); if (m) { snd(e.kind === 'container' ? 'container' : 'crate', e.x, e.y); fx.puff(e.x, 0.5, e.y, 14, { c: e.kind === 'container' ? [0x2f6d86, 0x1f4d60] : [0xa9713c, 0x74471f, 0xc48a4e], v: 3, up: 3.4, s: 0.17, life: 1.1 }); } break; }
+      case 'mine': { const m = b.mines.find((q) => q.id === e.id); if (m) snd('mine', m.x, m.y); break; }
       case 'status': {
         const p = views[e.side].group.position;
-        if (e.kind === 'net') { this.number(e.side, 0, 'n-ctl', L('GEFANGEN', 'CAUGHT')); audio.play('net'); }
-        else if (e.kind === 'slow') this.number(e.side, 0, 'n-ctl', L('VEREIST', 'ICED'));
-        else if (e.kind === 'stun') this.number(e.side, 0, 'n-ctl', L('KURZSCHLUSS', 'SHORTED'));
-        else if (e.kind === 'dodge') { this.number(e.side, 0, 'n-block', L('AUSGEWICHEN', 'DODGED')); views[e.side].hop = 1; fx.puff(p.x, 0.1, p.z, 6, { c: 0xcfc9b4, v: 2, s: 0.08, up: 0.8 }); }
-        else if (e.kind === 'shieldUp') { audio.play('shield'); fx.ring(p.x, p.z, 1.4, VOLT, 0.35); }
-        else if (e.kind === 'shieldDown') { fx.puff(p.x, 0.7, p.z, 14, { c: [VOLT, 0xffffff], v: 4, up: 2.5, s: 0.08, glow: 1 }); }
+        if (e.kind === 'net') { this.number(e.side, 0, 'n-ctl', L('GEFANGEN', 'CAUGHT')); snd('caught', p.x, p.z); }
+        else if (e.kind === 'slow') { this.number(e.side, 0, 'n-ctl', L('VEREIST', 'ICED')); snd('ice', p.x, p.z); }
+        else if (e.kind === 'stun') { this.number(e.side, 0, 'n-ctl', L('KURZSCHLUSS', 'SHORTED')); snd('stun', p.x, p.z); }
+        else if (e.kind === 'dodge') { snd('dodge', p.x, p.z); this.number(e.side, 0, 'n-block', L('AUSGEWICHEN', 'DODGED')); views[e.side].hop = 1; fx.puff(p.x, 0.1, p.z, 6, { c: 0xcfc9b4, v: 2, s: 0.08, up: 0.8 }); }
+        else if (e.kind === 'shieldUp') { snd('shield', p.x, p.z); fx.ring(p.x, p.z, 1.4, VOLT, 0.35); }
+        else if (e.kind === 'shieldDown') { snd('shieldDown', p.x, p.z); fx.puff(p.x, 0.7, p.z, 14, { c: [VOLT, 0xffffff], v: 4, up: 2.5, s: 0.08, glow: 1 }); }
         break;
       }
-      case 'ram': { audio.play('ram'); fx.sparks(e.x, 0.4, e.y, 10); fx.ring(e.x, e.y, 0.9, 0xffffff, 0.2, 0.3); f.shake += Math.min(0.4, e.force * 0.035); buzz(15); break; }
+      case 'ram': { snd('ram', e.x, e.y, { vol: Math.min(1.15, 0.6 + e.force * 0.05) }); fx.sparks(e.x, 0.4, e.y, 10); fx.ring(e.x, e.y, 0.9, 0xffffff, 0.2, 0.3); f.shake += Math.min(0.4, e.force * 0.035); buzz(15); break; }
       case 'tide': { f.world.breakRing(e.ring); audio.play('tide'); f.shake += 0.5; const n = 26; for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; fx.puff(Math.cos(a) * (5.2 - e.ring), 0, Math.sin(a) * (8 - e.ring), 2, { c: 0xe6fbf4, v: 1.4, up: 4.5, s: 0.14, life: 0.8 }); } break; }
       case 'dead': {
-        const p = views[e.side].group.position, view = views[e.side]; audio.play('dead'); buzz([40, 30, 90]); f.slow = 0.22; f.slowT = 1.15; f.shake += 0.8; f.stop = 0.12;
+        const p = views[e.side].group.position, view = views[e.side]; audio.setMood('off'); audio.hush(); snd('dead', p.x, p.z); buzz([40, 30, 90]); f.slow = 0.22; f.slowT = 1.15; f.shake += 0.8; f.stop = 0.12;
         fx.boom(p.x, p.z, 1.6); fx.flash(p.x, 0.6, p.z, 1.9, 0xffffff, 0.2); fx.ring(p.x, p.z, 4, 0xffe0a0, 0.6);
         for (const q of view.parts) if (!q.broken) { q.group.getWorldPosition(v); const g = partIconGroup(q.id, q.star); g.position.copy(v); fx.toss(g, Math.random() * 6.28, 5.5); }
         fx.puff(p.x, 0.5, p.z, 26, { c: [view.paint.main, view.paint.dark, 0x3a4143], v: 5, up: 6, s: 0.2, life: 1.8 });
@@ -269,7 +272,7 @@ export class Stage {
         else if (s.kind === 'harpoon') g.add(new Kit().cyl(0.035, 0.6, 0, 0, 0, 0xd9dfd8, { axis: 'x', seg: 5 }).add(new THREE.ConeGeometry(0.1, 0.22, 4).rotateZ(-Math.PI / 2).translate(0.36, 0, 0), 0x8b979c).mesh(shared));
         else if (s.kind === 'net') { const k = new Kit(); for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; k.ball(0.07, 0, Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0xf2b632, { seg: 6 }); } for (let i = 0; i < 3; i++) k.box(0.03, 0.6, 0.03, 0, 0, 0, 0xeaffd8, { rx: (i * Math.PI) / 3 }); g.add(k.mesh(shared)); }
         else if (s.kind === 'rocket') g.add(new Kit().cyl(0.06, 0.32, 0, 0, 0, 0xe9dfc4, { axis: 'x', seg: 6 }).add(new THREE.ConeGeometry(0.06, 0.14, 6).rotateZ(-Math.PI / 2).translate(0.22, 0, 0), 0xc23b2a).box(0.06, 0.02, 0.24, -0.14, 0, 0, 0xc23b2a).box(0.05, 0.08, 0.08, -0.18, 0, 0, HOT, { glow: 1 }).mesh(shared));
-        else { g.add(new Kit().ball(0.17, 0, 0, 0, 0x2e3639, { seg: 8 }).ball(0.08, -0.12, 0, 0, HOT, { glow: 1, seg: 6 }).mesh(shared)); fx.marker(s.tx, s.ty, s.radius, TEAM[s.side], s.t0); }
+        else { g.add(new Kit().ball(0.17, 0, 0, 0, 0x2e3639, { seg: 8 }).ball(0.08, -0.12, 0, 0, HOT, { glow: 1, seg: 6 }).mesh(shared)); fx.marker(s.tx, s.ty, s.radius, TEAM[s.side], s.t0); audio.play('whistle', { pan: this.panAt(s.tx, s.ty), delay: Math.max(0, s.t0 / this.speed - 0.6) }); }
         g.scale.setScalar(z); fx.group.add(g); f.shots.set(s.id, (o = g));
       }
       const k = f.acc; let y = 0.55;
@@ -318,11 +321,24 @@ export class Stage {
     this.pipe.render(this.shop.scene, this.cam);
   }
 
+  /** Dauergeräusche und Dichte der Musik folgen dem Kampf. */
+  private hum(f: FightState) {
+    const { b } = f; if (b.result || f.ended) { audio.hush(); return; }
+    b.bots.forEach((s, i) => {
+      const side = i as 0 | 1; if (f.dummy && side) return;
+      audio.motor(side, s.driveId, f.intro > 0 ? 0 : Math.hypot(s.vx, s.vy) + (s.dash > 0 ? 2 : 0), this.panAt(s.x, s.y));
+      if (s.wet && !f.wet[side]) audio.play('splash', { pan: this.panAt(s.x, s.y) }); f.wet[side] = s.wet;
+    });
+    audio.saw(f.intro > 0 ? 0 : f.sawT > 0 ? 1 : b.bots.some((s) => s.parts.some((q) => q.def.kind === 'saw' && !q.broken)) ? 0.5 : 0);
+    const least = Math.min(...b.bots.map((s) => s.hp / s.maxHp));
+    audio.setHeat(f.intro > 0 ? 0 : b.ring > 0 || least < 0.25 ? 3 : least < 0.6 ? 2 : 1);
+  }
+
   private updateFight(f: FightState, dt: number) {
     const { b, views, fx } = f;
-    if (this.paused) { this.pipe.render(f.world.scene, this.cam); return; }
+    if (this.paused) { audio.hush(); this.pipe.render(f.world.scene, this.cam); return; }
     let sim = 0;
-    if (f.intro > 0) f.intro -= dt;
+    if (f.intro > 0) { f.intro -= dt; if (f.intro <= 0) audio.play('start'); }
     else if (!b.result && b.time < f.limit) {
       if (f.stop > 0) f.stop -= dt; else sim = dt * this.speed;
     }
@@ -355,7 +371,7 @@ export class Stage {
       if (s.stun > 0.4 && Math.random() < vis * 20) fx.sparks(x, 1, y, 2, undefined, [VOLT, 0xffffff]);
       const na = f.numAcc[i as 0 | 1]; na.t += vis; if (na.v >= 1 && na.t > 0.42) { this.number(i as 0 | 1, na.v, i === 0 ? 'n-own' : 'n-small'); na.v = 0; na.t = 0; }
     });
-    f.sawT -= vis; audio.sawLevel(f.sawT > 0 && !b.result ? 1 : b.bots.some((s) => s.parts.some((q) => q.def.kind === 'saw' && !q.broken)) && !b.result && f.intro <= 0 ? 0.16 : 0);
+    f.sawT -= vis; this.hum(f);
     this.projectiles(vis); this.sky(f, vis);
     const [hw, hh] = b.safe(); fx.update(vis, (x, z) => Math.abs(x) > hw || Math.abs(z) > hh);
     f.world.update(vis);
@@ -371,7 +387,7 @@ export class Stage {
     const g = this.pipe.grade; const mood = MOOD[b.weather], tn = f.world.theme.tint; g.uTint.value.setRGB(tn[0] * mood[0], tn[1] * mood[1], tn[2] * mood[2]); g.uSat.value = f.slowT > 0 && b.result ? 0.55 : mood[3];
     this.pipe.render(f.world.scene, this.cam);
     f.hooks.onHud(b);
-    if (!f.ended && (b.result ? f.endT > 2.1 || (f.dummy && (f.endT += dt) > 1.4) : b.time >= f.limit)) { f.ended = true; audio.sawLevel(0); f.hooks.onEnd(b); }
+    if (!f.ended && (b.result ? f.endT > 2.1 || (f.dummy && (f.endT += dt) > 1.4) : b.time >= f.limit)) { f.ended = true; audio.hush(); f.hooks.onEnd(b); }
   }
 }
 
