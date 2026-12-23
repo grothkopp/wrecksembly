@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PROFILES, aiTurn } from '../src/sim/ai';
-import { allLocs, autoMerge, buy, createBattle, forge, forgeOffers, getPart, lifeLoss, move, newMatch, opponentOf, resolveRound, sell, type Match } from '../src/sim/match';
-import type { PartInst } from '../src/sim/parts';
+import { allLocs, autoMerge, buy, createBattle, forge, forgeCost, forgeOffers, getPart, lifeLoss, move, newMatch, opponentOf, resolveRound, sell, sellValue, type Match } from '../src/sim/match';
+import { SHOP_PARTS, type PartInst } from '../src/sim/parts';
 
 const fresh = (seed = 1): Match => newMatch(seed, { name: 'Du', chassis: 'keil' }, PROFILES.slice(0, 3).map((p) => ({ name: p.name, profile: p.id, chassis: p.chassis })), 'normal');
 const part = (uid: number, id: string, star = 1): PartInst => ({ uid, id, star });
@@ -84,8 +84,13 @@ describe('Werkstatt', () => {
     const m = fresh(), p = m.pilots[0]; p.nuts = 9; p.spec.mounts.front = part(901, 'saege', 3); p.spec.drive = part(902, 'ketten', 2); const at = { k: 'mount', m: 'front' } as const;
     const o = forgeOffers(m, p, at); expect(new Set(o).size).toBe(3); expect(o).not.toContain('saege'); expect(forgeOffers(m, p, at)).toEqual(o);
     expect(forgeOffers(m, p, { k: 'drive' }).every((id) => ['rallye', 'kissen', 'beine'].includes(id))).toBe(true);
-    expect(forge(m, p, at, 'saege').ok).toBe(false); expect(forge(m, p, at, o[0]).ok).toBe(true); expect(p.nuts).toBe(6); expect(p.spec.mounts.front).toMatchObject({ id: o[0], star: 3 });
+    expect(forge(m, p, at, 'saege').ok).toBe(false); const c = forgeCost(p.spec.mounts.front!, o[0]); expect(forge(m, p, at, o[0]).ok).toBe(true); expect(p.nuts).toBe(9 - c); expect(p.spec.mounts.front).toMatchObject({ id: o[0], star: 3 });
     expect(forge(m, p, { k: 'drive' }, 'beine').ok).toBe(false);
+  });
+  it('umschmieden ist kein Geldtrick und schenkt keinen Stern', () => {
+    for (const d of SHOP_PARTS) for (const e of SHOP_PARTS) for (let star = 1; star <= 4; star++) { const a = part(1, d.id, star); expect(sellValue({ ...a, id: e.id }) - sellValue(a) - forgeCost(a, e.id)).toBeLessThan(0); }
+    const m = fresh(), p = m.pilots[0]; p.spec.level = 3; p.spec.mounts = { roof: part(901, 'laser', 2), front: part(902, 'saege', 2) }; p.bench = [part(903, 'nagler', 2), part(904, 'flammer', 1), null, null];
+    for (let u = 0; u < 60; u++) { p.spec.mounts.rear = part(1000 + u, 'minen', 2); const o = forgeOffers(m, p, { k: 'mount', m: 'rear' }); expect(o).toHaveLength(3); for (const id of ['laser', 'saege', 'nagler', 'minen']) expect(o).not.toContain(id); }
   });
   it('nach einem KI-Zug liegt nirgends ein verschmelzbares Paar', () => {
     const m = fresh(9); for (let r = 0; r < 5; r++) { for (const p of m.pilots.slice(1)) { aiTurn(m, p); const k = allLocs(p).map((l) => getPart(p, l)).filter((q) => q && q.star < 4).map((q) => q!.id + q!.star); expect(new Set(k).size).toBe(k.length); } resolveRound(m, m.pairs.map((pair) => ({ pair, result: res(-1, 0, 0), maxHp: [100, 100] }))); }

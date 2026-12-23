@@ -35,7 +35,7 @@ export const PART_EN: Record<string, [string, string, string]> = {
 const FAM_EN: Record<Family, [string, string, string]> = {
   werft: ['Shipyard', 'Parts last 40% longer', 'Parts last twice as long, hull takes 15% less damage'],
   raffinerie: ['Refinery', 'Weapon hits set enemies on fire', 'Fire burns three times as hot'],
-  umspannwerk: ['Power plant', 'Everything reloads 15% faster', 'Everything reloads 35% faster'],
+  umspannwerk: ['Power plant', 'Everything reloads 15% faster', 'Everything reloads 25% faster'],
   fischerei: ['Fishery', '+30% damage to slowed enemies', '+70% damage to slowed enemies'],
 };
 const MOUNT_EN: Record<Mount | 'drive', string> = { roof: 'Roof', front: 'Front', rear: 'Rear', left: 'Left', right: 'Right', roof2: 'Aft deck', drive: 'Drive' };

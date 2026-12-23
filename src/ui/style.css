@@ -216,3 +216,4 @@ u.wx.up { border-bottom: 13px solid var(--ok); border-top: 0; } u.wx.dn { border
 .spk { display: grid; place-items: center; }
 #ui > .spk { position: absolute; right: 10px; top: calc(62px + var(--stp)); background: var(--ink); width: 48px; height: 44px; }
 .ctrl .spk { min-width: 50px; padding: 0; }
+.fg > div { flex: 1; } .fg em { flex: none; font: 900 21px/1 var(--dp); background: var(--ink); padding: 6px 8px 7px; white-space: nowrap; }

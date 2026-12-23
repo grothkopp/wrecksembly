@@ -284,15 +284,21 @@ export function takeFreight(m: Match, p: Pilot, id: string): Outcome {
   return { ok: true };
 }
 
-export const forgeCost = (q: PartInst) => q.star;
+/**
+ * Preis fürs Umschmieden: eine Mutter je Stern, bei einem wertvolleren Teil dazu der Aufpreis.
+ * Damit bringt umschmieden und verkaufen nie Gewinn.
+ */
+export const forgeCost = (q: PartInst, to: string) => q.star + Math.max(0, sellValue({ ...q, id: to }) - sellValue(q));
 /**
  * Umschmieden: ein Teil gegen ein anderes mit gleich vielen Sternen tauschen. Drei Vorschläge,
- * fest pro Runde und Teil. Der erste passt nach Möglichkeit zum Wetter.
+ * fest pro Runde und Teil. Der erste passt nach Möglichkeit zum Wetter. Nie dabei ist ein Teil, das
+ * sofort verschmelzen würde: Sonst gäbe es für zwei, drei Muttern einen ganzen Stern geschenkt.
  */
 export function forgeOffers(m: Match, p: Pilot, l: Loc): string[] {
   const q = getPart(p, l); if (!q || l.k === 'shop') return [];
   const def = PARTS[q.id], r = new Rng(mixSeed(m.seed, 53, m.round, p.seat, q.uid, q.star));
-  const pool = r.shuffle(SHOP_PARTS.filter((d) => d.id !== q.id && (d.kind === 'drive') === (def.kind === 'drive') && d.tier <= Math.min(3, def.tier + 1)));
+  const own = new Set(allLocs(p).map((x) => getPart(p, x)).filter((x) => x && x.star === q.star).map((x) => x!.id));
+  const pool = r.shuffle([...SHOP_PARTS]).filter((d) => !own.has(d.id) && (d.kind === 'drive') === (def.kind === 'drive') && d.tier <= Math.min(3, def.tier + 1));
   const lead = pool.find((d) => weatherEffect(m.weather, d) > 0);
   return [...(lead ? [lead] : []), ...pool.filter((d) => d !== lead)].slice(0, 3).map((d) => d.id);
 }
@@ -300,8 +306,8 @@ export function forge(m: Match, p: Pilot, l: Loc, id: string): Outcome {
   const q = getPart(p, l);
   if (!q || !forgeOffers(m, p, l).includes(id)) return fail(L('Das gibt die Esse nicht her.', 'The forge cannot make that.'));
   if (p.forged) return fail(L('Die Esse ist kalt. Nächste Runde wieder.', 'The forge is cold. Try again next round.'));
-  if (p.nuts < forgeCost(q)) return fail(short(forgeCost(q) - p.nuts));
-  p.nuts -= forgeCost(q); p.forged = true;
+  if (p.nuts < forgeCost(q, id)) return fail(short(forgeCost(q, id) - p.nuts));
+  p.nuts -= forgeCost(q, id); p.forged = true;
   setPart(p, l, { uid: m.uid++, id, star: q.star });
   return settled(p, l);
 }
