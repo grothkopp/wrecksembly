@@ -1,0 +1,64 @@
+name: Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.detect.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: detect
+        name: Check for future game project
+        run: |
+          if [ -f package.json ]; then
+            test -f package-lock.json
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Documentation only. No game to deploy." >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Test and build game
+        if: steps.detect.outputs.ready == 'true'
+        env:
+          PAGES_BASE: /wrecksembly/
+        run: |
+          npm ci
+          npm test
+          npm run build
+          test -s dist/index.html
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.detect.outputs.ready == 'true'
+        with:
+          path: dist
+  deploy:
+    needs: build
+    if: needs.build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
