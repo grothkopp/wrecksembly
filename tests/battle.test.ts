@@ -1,9 +1,9 @@
 import type { Weather } from '../src/sim/weather';
 import { describe, expect, it } from 'vitest';
 import { ARENAS, TEST_ARENA } from '../src/sim/arenas';
-import { Battle, TIME_LIMIT, describeTactic } from '../src/sim/battle';
+import { Battle, TIME_LIMIT, describeTactic, partArc, reaches } from '../src/sim/battle';
 import { emptySpec } from '../src/sim/match';
-import { MOUNTS, PARTS, SHOP_PARTS, type BotSpec, type Mount } from '../src/sim/parts';
+import { MOUNTS, MOUNT_ANGLE, PARTS, SHOP_PARTS, type BotSpec, type Mount } from '../src/sim/parts';
 
 const bot = (chassis: string, level: number, mounts: Partial<Record<Mount, string>>, drive?: string): BotSpec => {
   const s = emptySpec(chassis); s.level = level; let uid = 1;
@@ -58,7 +58,7 @@ describe('Halten und Wetter', () => {
   it('Waffen reißen nie ab, Technik schon', () => {
     let worn = 0, broke = 0;
     for (let i = 0; i < 12; i++) {
-      const { log, f } = trace(bot('keil', 3, { roof: 'laser', front: 'saege', rear: 'platte', left: 'nagler' }), bot('klotz', 3, { roof: 'raketen', front: 'hammer', left: 'schild', rear: 'flammer' }), i);
+      const { log, f } = trace(bot('keil', 3, { roof: 'laser', front: 'saege', rear: 'platte', left: 'nagler' }), bot('klotz', 4, { roof: 'nagler', front: 'platte', left: 'schild' }), i);
       for (const l of log) { if (l.includes('"worn"')) worn++; if (l.includes('"break"')) { broke++; expect(/platte|schild/.test(l)).toBe(true); } }
       for (const b of f.bots) for (const p of b.parts) if (!['platte', 'schild'].includes(p.def.id)) expect(p.broken).toBe(false);
     }
@@ -71,5 +71,25 @@ describe('Halten und Wetter', () => {
     const mk = (id: string, weather: Weather) => new Battle(bot('keil', 1, { front: id }), bot('klotz', 1, {}), ARENAS[0], 1, [0, 0], { weather });
     const p = (id: string, w: Weather) => mk(id, w).bots[0].parts.find((q) => q.def.id === id)!;
     expect(p('flammer', 'regen').dps).toBeCloseTo(p('flammer', 'klar').dps / 2, 3); expect(p('laser', 'nebel').reach).toBeLessThan(3.7); expect(mk('laser', 'springflut').tideStart).toBe(8);
+  });
+});
+
+describe('Ausrichtung', () => {
+  const rel = (f: Battle, m: Mount) => { const [a, b] = f.bots, w = Math.atan2(b.y - a.y, b.x - a.x) - a.a - MOUNT_ANGLE[m]; return Math.abs(Math.atan2(Math.sin(w), Math.cos(w))); };
+  it('die Waffe mit der kürzesten Reichweite führt', () => {
+    expect(describeTactic(bot('keil', 5, { front: 'saege', roof: 'laser', left: 'nagler', rear: 'raketen' })).lead!.def.id).toBe('saege');
+    expect(describeTactic(bot('keil', 5, { front: 'saege', rear: 'saege' })).lead!.mount).toBe('front');
+    const t = describeTactic(bot('keil', 5, { roof: 'laser', front: 'flammer' })); expect(t.lead!.def.id).toBe('flammer'); expect(t.d).toBeLessThanOrEqual(PARTS.flammer.range!);
+  });
+  it('mit Säge vorn fährt jeder Bot früh in den Nahkampf und zeigt dabei die Säge', () => {
+    for (const dr of ['raeder', 'ketten', 'rallye', 'beine', 'kissen']) for (const extra of [{ rear: 'saege' }, { roof: 'laser', left: 'nagler' }] as Partial<Record<Mount, string>>[]) {
+      const f = new Battle(bot('keil', 5, { front: 'saege', ...extra }, dr), bot('klotz', 2, { front: 'nagler' }), { ...TEST_ARENA, crates: [] }, 3); let near = 0, good = 0, first = 99;
+      while (!f.result) { f.step(); const [a, b] = f.bots, p = a.parts.find((q) => q.mount === 'front')!; if (p.uses) first = Math.min(first, f.time); if (Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r <= p.reach) { near++; if (rel(f, 'front') <= p.arc) good++; } }
+      expect(first, dr).toBeLessThan(9); expect(good / near, dr).toBeGreaterThan(0.9);
+    }
+  });
+  it('Seitenwaffen erreichen geradeaus, aber nicht die andere Seite, und die Platte schützt nur ihr Viertel', () => {
+    expect(partArc('nagler', 'left').arc).toBeGreaterThan(Math.PI / 2); expect(partArc('nagler', 'left').arc).toBeLessThan(Math.PI * 0.7); expect(partArc('hammer', 'left').arc).toBeLessThan(Math.PI / 2);
+    expect(reaches('nagler', 'left')).toEqual(['front', 'left', 'rear']); expect(reaches('platte', 'left')).toEqual(['left']); expect(reaches('laser', 'roof')).toHaveLength(4);
   });
 });

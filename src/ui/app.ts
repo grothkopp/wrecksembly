@@ -6,7 +6,7 @@ import { TEST_ARENA } from '../sim/arenas';
 import { L, getLang, type Lang } from '../i18n';
 import { applyLang } from '../texts';
 import { weatherEffect, weatherName, weatherText } from '../sim/weather';
-import { Battle, TIDE_START, describeTactic, maxHull, type Ev } from '../sim/battle';
+import { Battle, TIDE_START, describeTactic, maxHull, reaches, SWIVEL, type Ev } from '../sim/battle';
 import {
   allLocs, autoMerge, autoTarget, buy, canMerge, createBattle, emptySpec, fits, forge, forgeCost, forgeOffers, getPart, move, newMatch, opponentOf, resolveRound, roll, sameLoc, sell, sellValue, takeFreight, upgrade, ROLL_COST,
   type Difficulty, type Loc, type Match, type Outcome, type Pilot,
@@ -137,7 +137,7 @@ export class App {
     const pv = this.preview();
     this.stage.showShop(pv.spec, this.paintOf(0), pulse);
     const selPart = this.sel ? getPart(p, this.sel) : null;
-    this.stage.showArc(selPart?.id ?? null, pv.at?.k === 'mount' ? pv.at.m : null, selPart?.star);
+    this.stage.showArc(selPart?.id ?? null, pv.at?.k === 'mount' ? pv.at.m : null, selPart?.star, describeTactic(pv.spec, m.weather));
     const cnt = familyCounts(pv.spec);
     const own = allLocs(p).map((l) => getPart(p, l)).filter(Boolean);
     const wx = m.weather, mark = (id: string) => { const e = weatherEffect(wx, PARTS[id]); return e ? `<u class="wx ${e > 0 ? 'up' : 'dn'}"></u>` : ''; };
@@ -171,13 +171,14 @@ export class App {
         const shop = this.sel.k === 'shop';
         const target = shop ? autoTarget(p, q.id) : null, mg = target && canMerge(getPart(p, target), { ...q, uid: -5 });
         const we = weatherEffect(this.m!.weather, d), sky = we ? `<p class="${we > 0 ? 'good' : 'bad'}">${weatherName(this.m!.weather)}: ${we > 0 ? L('hilft diesem Teil', 'helps this part') : L('schadet diesem Teil', 'hurts this part')}</p>` : '';
-        const line = shop && pv.trial && d.kind !== 'drive' ? `<p class="tip">${L('Probe', 'Trial')} ${MOUNT_NAMES[(pv.at as { m: Mount }).m] ?? ''}: ${describeTactic(pv.spec, this.m!.weather).label}</p>` : `<p class="tip">${d.tip}</p>`;
-        return `<div class="t"><h2>${d.name}<span class="s">${stars(q.star)}</span></h2><p>${statLine(d, q.star)}</p><p>${d.blurb}</p>${sky || line}</div>${shop ? `<button class="act" data-a="buy" ${p.nuts < d.cost ? 'disabled' : ''}>${mg ? L('Ver&shy;schmelzen', 'Merge') : L('Kaufen', 'Buy')}</button>` : `<div class="acts"><button class="act forge" data-a="forge" ${p.forged || p.nuts < forgeCost(q) ? 'disabled' : ''}>${p.forged ? L('Esse kalt', 'Forge cold') : `${L('Umschmieden', 'Reforge')} ${forgeCost(q)} ${nut}`}</button><button class="act sell" data-a="sell">${L('Verkaufen', 'Sell')} +${sellValue(q)} ${nut}</button></div>`}`;
+        const at = pv.at?.k === 'mount' && d.kind !== 'drive' && (!shop || pv.trial) ? pv.at.m : null, cover = at ? coverText(d, at, p.spec.chassis) : '';
+        const line = shop && at ? `<p class="tip">${L('Probe', 'Trial')} ${MOUNT_NAMES[at]}: ${cover}</p>` : `<p class="tip">${d.tip}</p>`;
+        return `<div class="t"><h2>${d.name}<span class="s">${stars(q.star)}</span></h2><p>${statLine(d, q.star)}</p><p>${!shop && cover ? cover : d.blurb}</p>${sky || line}</div>${shop ? `<button class="act" data-a="buy" ${p.nuts < d.cost ? 'disabled' : ''}>${mg ? L('Ver&shy;schmelzen', 'Merge') : L('Kaufen', 'Buy')}</button>` : `<div class="acts"><button class="act forge" data-a="forge" ${p.forged || p.nuts < forgeCost(q) ? 'disabled' : ''}>${p.forged ? L('Esse kalt', 'Forge cold') : `${L('Umschmieden', 'Reforge')} ${forgeCost(q)} ${nut}`}</button><button class="act sell" data-a="sell">${L('Verkaufen', 'Sell')} +${sellValue(q)} ${nut}</button></div>`}`;
       }
       if (this.sel.k === 'mount' || this.sel.k === 'drive') return `<div class="t"><h2>${MOUNT_NAMES[this.sel.k === 'drive' ? 'drive' : this.sel.m]}</h2><p>${this.sel.k === 'drive' ? L('Stahlräder ab Werk. Zieh ein anderes Fahrwerk hierher.', 'Stock steel wheels. Drag another drive here.') : this.sel.m === 'roof' ? L('Basiskanone ab Werk. Dachwaffen drehen sich rundum.', 'Stock basic cannon. Roof weapons turn all the way round.') : L('Frei. Zieh ein Teil hierher.', 'Free. Drag a part here.')}</p></div>`;
     }
     const t = describeTactic(p.spec, this.m!.weather), r = this.m!.round;
-    const hint = r <= 4 && !this.hintDone.has(r) && this.meta.games === 0 ? hints()[r - 1] : `${cap(t.detail)}. ${maxHull(p.spec)} ${L('Rumpf', 'hull')}.`;
+    const hint = r <= 4 && !this.hintDone.has(r) && this.meta.games === 0 ? hints()[r - 1] : `${cap(t.detail)}. ${t.lead && t.lead.def.id !== 'basiskanone' ? `${L('Vorgabe', 'Set by')}: ${t.lead.def.name}. ` : ''}${maxHull(p.spec)} ${L('Rumpf', 'hull')}.`;
     return `<div class="t"><h2>${t.label}</h2><p>${hint}</p></div><button class="act sell" data-a="test">${L('Probe&shy;lauf', 'Test run')}</button>`;
   }
 
@@ -189,11 +190,11 @@ export class App {
       const q = getPart(p, l), name = MOUNT_NAMES[l.k === 'drive' ? 'drive' : (l as { m: Mount }).m];
       const ok = act && !sameLoc(l, from) && fits(act.id, l, spec), mg = ok && canMerge(act, q);
       return `<button class="sock ${q ? 'full' : ''} ${sameLoc(l, this.sel) ? 'sel' : ''} ${mg ? 'mrg' : ok ? 'can' : ''}" data-loc="${locKey(l)}" aria-label="${name}${q ? ', ' + PARTS[q.id].name : L(', frei', ', free')}"><i>${mg ? '★' : q ? stars(q.star) : l.k === 'drive' || (l as { m: Mount }).m === 'roof' ? (ok ? '+' : '·') : '+'}</i><small>${name}</small></button>`;
-    }).join('');
+    }).join('') + `<div class="foe-mark">${L('Gegner', 'Enemy')}</div>`;
     this.placeSockets();
   }
   private placeSockets() {
-    for (const e of $('sockets').children) { const l = parseLoc((e as HTMLElement).dataset.loc!); const s = this.stage.socket(l.k === 'drive' ? 'drive' : (l as { m: Mount }).m); if (!s) continue; const st = (e as HTMLElement).style; st.left = `${Math.max(24, Math.min(this.W - 24, s.x))}px`; st.top = `${s.y}px`; e.classList.toggle('behind', s.behind); }
+    for (const e of $('sockets').children) { if (e.className === 'foe-mark') { const f = this.stage.foeMark(), st = (e as HTMLElement).style; st.display = f ? '' : 'none'; if (f) { st.left = `${Math.max(30, Math.min(this.W - 30, f.x))}px`; st.top = `${f.y}px`; } continue; } const l = parseLoc((e as HTMLElement).dataset.loc!); const s = this.stage.socket(l.k === 'drive' ? 'drive' : (l as { m: Mount }).m); if (!s) continue; const st = (e as HTMLElement).style; st.left = `${Math.max(24, Math.min(this.W - 24, s.x))}px`; st.top = `${s.y}px`; e.classList.toggle('behind', s.behind); }
   }
 
   private after(o: Outcome, sound: string, pulse?: Loc) {
@@ -314,6 +315,8 @@ export class App {
     const li = (h: string, t: string) => `<div class="li" style="--fc:var(--kipp)"><div><b>${h}</b><br>${t}</div></div>`;
     this.sheet(`<h1>${L('So geht’s', 'How to play')}</h1><div class="list">${[
       li(L('Der Platz ist der Plan', 'The spot is the plan'), L('Eine Säge vorn sucht Kontakt. Nagler links lassen den Bot Breitseiten fahren. Ein Laser am Heck schießt im Wegfahren.', 'A saw in front goes in close. Nailers on the left make the bot fire broadsides. A laser at the rear shoots while driving off.')),
+      li(L('Die kürzeste Waffe führt', 'The shortest weapon leads'), L('Der Bot fährt so nah heran, dass die Waffe mit der kürzesten Reichweite trifft, und zeigt ihre Seite zum Gegner. Der rote Pfeil in der Werkstatt zeigt, wo er den Gegner haben will.', 'The bot gets close enough for its shortest-range weapon to hit and points that side at the enemy. The red arrow in the workshop shows where it wants the enemy.')),
+      li(L('Wer wohin zielt', 'What aims where'), L('Dachwaffen drehen rundum. Schusswaffen an der Seite zielen auch nach vorn und hinten, laden dabei aber 25 % langsamer. Sägen an der Seite liegen flach. Spundwand und Kugelfisch schützen nur die Seite, an der sie sitzen, das Schild den ganzen Bot.', 'Roof weapons turn all the way round. Guns on a side also aim forward and back, but reload 25% slower there. Saws on a side lie flat. Bulkhead and pufferfish protect only the side they sit on, the shield covers the whole bot.')),
       li(L('Zwei werden eins', 'Two become one'), L('Zwei gleiche Teile mit gleich vielen Sternen verschmelzen von selbst, egal wo sie liegen. Bis ★★★★.', 'Two identical parts with the same stars merge on their own, wherever they are. Up to ★★★★.')),
       li(L('Das Wetter wechselt', 'The weather changes'), L('Es steht oben links und gilt für den nächsten Kampf. Grüne Pfeile an den Teilen: gut für heute. Rote: schlecht.', 'See the top left. It applies to the next fight. Green arrows on parts: good for today. Red: bad.')),
       li(L('Umschmieden', 'Reforge'), L('Einmal pro Runde wird aus einem Teil ein anderes. Die Sterne bleiben. So wechselst du die Waffe, ohne neu anzufangen.', 'Once per round, turn one part into another. It keeps its stars, so you can switch weapons without starting over.')),
@@ -478,4 +481,24 @@ function statLine(d: PartDef, star: number): string {
   if (d.kind === 'net') out.push(`${L('hält', 'holds')} ${de(d.power! * y)} s`); if (d.kind === 'shield') out.push(`${Math.round(d.power! * x)} ${L('Schild', 'shield')}`); if (d.kind === 'crane') out.push(`${de(d.power! * x)} ${L('Reparatur', 'repair')}/s`); if (d.kind === 'frost') out.push(`${L('bremst', 'slows')} ${de(d.power! * y)} s`);
   if (d.kind === 'trafo') out.push(`+${Math.round(d.power! * y * 100)}% ${L('Ladetempo', 'reload speed')}`);
   out.push(`${L('hält', 'lasts')} ${Math.round(d.hp * x)}`); return out.join(' · ');
+}
+
+/** In einem Satz: wohin ein Teil an diesem Platz wirkt. */
+function coverText(d: PartDef, m: Mount, chassis: string): string {
+  const roof = m === 'roof' || m === 'roof2', at: Record<string, string> = { front: L('vorn', 'the front'), rear: L('hinten', 'the rear'), left: L('links', 'the left'), right: L('rechts', 'the right') };
+  const to: Record<string, string> = { front: L('vorn', 'forward'), rear: L('hinten', 'back'), left: L('links', 'left'), right: L('rechts', 'right') }, and = (x: string[]) => x.join(L(' und ', ' and '));
+  const side = m === 'left' || m === 'right';
+  switch (d.kind) {
+    case 'plate': case 'spikes': return roof ? L('Schützt nur gegen Treffer von oben und Streifschüsse.', 'Only stops hits from above and grazing shots.') : L(`Schützt nur ${at[m]}, die anderen Seiten bleiben offen.`, `Protects only ${at[m]}, other sides stay open.`);
+    case 'shield': case 'crane': case 'trafo': return L('Wirkt für den ganzen Bot, egal wo es sitzt.', 'Works for the whole bot, wherever it sits.');
+    case 'rocket': return L('Zielt rundum, egal wo sie sitzt.', 'Aims all round, wherever it sits.');
+    case 'mine': return L(`Legt Minen nach ${to[roof ? 'rear' : m]}.`, `Drops mines ${roof ? 'back' : to[m]}.`);
+    case 'nitro': return roof ? L('Schiebt in jede Richtung.', 'Pushes in any direction.') : L(`Schiebt den Bot nach ${to[{ front: 'rear', rear: 'front', left: 'right', right: 'left' }[m as 'front']]}.`, `Pushes the bot ${to[{ front: 'rear', rear: 'front', left: 'right', right: 'left' }[m as 'front']]}.`);
+    case 'saw': case 'hammer': case 'spring':
+      if (roof) return d.kind === 'spring' ? L('Trifft rundum.', 'Hits all round.') : L('Trifft rundum, aber nur mit 60 % Schaden.', 'Hits all round, but at 60% damage.');
+      return d.kind === 'saw' && side ? L(`Liegt flach und schneidet ${at[m]}, bis nach vorn und hinten.`, `Lies flat and cuts along ${at[m]}, up to the front and rear.`) : L(`Trifft nur ${at[m]}.`, `Only hits at ${at[m]}.`);
+  }
+  if (roof) return L('Zielt rundum.', 'Aims all round.');
+  const more = SWIVEL.has(d.kind) ? reaches(d.id, m, chassis).filter((x) => x !== m).map((x) => to[x]) : [];
+  return L(`Zielt nach ${to[m]}.`, `Aims ${to[m]}.`) + (more.length ? L(` Nach ${and(more)} lädt es langsamer.`, ` Reloads slower aiming ${and(more)}.`) : '');
 }

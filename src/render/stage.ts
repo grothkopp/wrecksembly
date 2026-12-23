@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { audio, buzz } from '../audio';
-import { Battle, DT, TIDE_STEP, MAX_RINGS, type Ev } from '../sim/battle';
+import { Battle, DT, TIDE_STEP, MAX_RINGS, partArc, type Ev, type Tactic } from '../sim/battle';
 import { LEVEL_MOUNTS, MOUNT_ANGLE, PARTS, isRoof, type BotSpec, type Mount } from '../sim/parts';
 import { BotView, partIconGroup, type Paint } from './bot';
 import { Fx } from './fx';
@@ -98,15 +98,35 @@ export class Stage {
     if (pulse && this.shopBot) { const p = this.shopBot.parts.find((q) => q.mount === pulse); if (p) p.pop = 1; else this.pop = 1; }
   }
   rotate(dx: number) { this.yaw += dx * 0.012; this.yawVel = dx * 0.012 * 60; this.yawIdle = 4; }
-  /** Zeigt den Wirkbereich eines Teils am Boden. */
-  showArc(id: string | null, m: Mount | null, star = 1) {
-    this.arc.traverse((o) => { const q = o as THREE.Mesh; if (q.geometry) q.geometry.dispose(); }); this.arc.clear();
-    if (!id || !m || !this.shopBot) return;
-    const d = PARTS[id]; if (!d.range && d.kind !== 'plate') return;
-    const r0 = this.shopBot.r * 0.9, r1 = d.kind === 'plate' ? 1.7 : Math.min(3.4, this.shopBot.r + d.range! * 0.75), half = d.kind === 'plate' ? 0.78 : isRoof(m) ? Math.PI : THREE.MathUtils.degToRad(d.arc ?? 180);
-    const col = d.fam ? FAM_COLOR[d.fam] : 0xffffff;
-    const g = new THREE.RingGeometry(r0, r1, 30, 1, -half, half * 2).rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(g, fxMat(new THREE.Color(col).lerp(new THREE.Color(0xffffff), 0.35).getHex(), 0.42, false)); mesh.position.y = 0.14; mesh.rotation.y = isRoof(m) ? 0 : -MOUNT_ANGLE[m]; mesh.scale.setScalar(1 + star * 0); this.arc.add(mesh);
+  private wedge(from: number, to: number, r0: number, r1: number, color: number, op: number, y = 0.14) {
+    const g = new THREE.RingGeometry(r0, r1, Math.max(4, Math.ceil((to - from) * 9)), 1, -to, to - from).rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(g, fxMat(new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35).getHex(), op, false)); mesh.position.y = y; mesh.userData.op = op; this.arc.add(mesh); return mesh;
+  }
+  /** Zeigt den Wirkbereich eines Teils am Boden: hell mit voller Wirkung, blass der Rest. Ohne Teil: welche Seiten gepanzert sind und wo der Bot den Gegner haben will. */
+  showArc(id: string | null, m: Mount | null, _star = 1, plan: Tactic | null = null) {
+    this.arc.traverse((o) => { const q = o as THREE.Mesh; if (q.geometry) q.geometry.dispose(); }); this.arc.clear(); this.foeAt = null;
+    const v = this.shopBot; if (!v) return;
+    const draw = (id: string, m: Mount, k: number) => {
+      const d = PARTS[id], armor = d.kind === 'plate' || d.kind === 'spikes'; if (!d.range && !armor) return;
+      const { core, arc } = partArc(armor ? 'platte' : id, m, v.spec.chassis), a = MOUNT_ANGLE[m], col = armor ? 0x9fd8ff : d.fam ? FAM_COLOR[d.fam] : 0xffffff;
+      if (armor && isRoof(m)) return;
+      const r0 = v.r * 0.9, r1 = armor ? v.r + 0.5 : Math.min(3.4, v.r + d.range! * 0.75);
+      this.wedge(a - core, a + core, r0, r1, col, 0.42 * k);
+      if (arc > core + 0.01) { this.wedge(a - arc, a - core, r0, r1, col, 0.17 * k); this.wedge(a + core, a + arc, r0, r1, col, 0.17 * k); }
+    };
+    if (id && m) draw(id, m, 1);
+    else if (!id && plan) for (const q of v.parts) if (PARTS[q.id].kind === 'plate' || PARTS[q.id].kind === 'spikes') draw(q.id, q.mount, 0.8);
+    if (plan) {
+      // Pfeil: Hier will der Bot den Gegner haben.
+      const R = 2, w = 0.2, sh = new THREE.Shape([[R - 0.5, 0], [R - 0.05, -w - 0.12], [R - 0.05, -w * 0.5], [R + 0.4, -w * 0.5], [R + 0.4, w * 0.5], [R - 0.05, w * 0.5], [R - 0.05, w + 0.12]].map(([x, y]) => new THREE.Vector2(x, y)));
+      const a = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), fxMat(TEAM[1], 0.95, false)); a.rotation.y = -plan.phi; a.position.y = 0.16; a.userData.op = 0.9; this.arc.add(a);
+      this.foeAt = new THREE.Vector3(Math.cos(plan.phi) * (R + 0.65), 0.16, Math.sin(plan.phi) * (R + 0.65));
+    }
+  }
+  private foeAt: THREE.Vector3 | null = null;
+  /** Bildpunkt des Gegnerpfeils in der Werkstatt. */
+  foeMark(): { x: number; y: number } | null {
+    if (!this.foeAt) return null; const p = this.foeAt.clone(); this.arc.updateMatrixWorld(); this.arc.localToWorld(p); p.project(this.cam); return { x: ((p.x + 1) / 2) * this.cssW, y: ((1 - p.y) / 2) * this.cssH };
   }
   /** Bildschirmposition eines Montageplatzes. */
   socket(m: Mount | 'drive'): { x: number; y: number; behind: boolean } | null {
@@ -179,7 +199,7 @@ export class Stage {
           else if (e.kind === 'frost') fx.puff(e.x, 0.5, e.y, 10, { c: [ICE, 0xffffff], v: 2.6, s: 0.09, glow: 0.4 });
         }
         const small = e.kind === 'flame' || e.kind === 'saw' || (e.kind === 'gun' && e.dmg < 5) || e.kind === 'reflect';
-        if (small) { const n = f.numAcc[e.side]; n.v += e.dmg; } else if (e.dmg >= 1) this.number(e.side, e.dmg, e.blocked ? 'n-block' : e.dmg > 24 ? 'n-big' : e.side === 0 ? 'n-own' : '');
+        if (small) { const n = f.numAcc[e.side]; n.v += e.dmg; } else if (e.dmg >= 1) this.number(e.side, e.dmg, e.blocked || (e.part && ['platte', 'kugelfisch'].includes(view.part(e.part)?.id ?? '')) ? 'n-block' : e.dmg > 24 ? 'n-big' : e.side === 0 ? 'n-own' : '');
         break;
       }
       case 'break': {
@@ -290,7 +310,7 @@ export class Stage {
     if (Math.abs(this.yawVel) > 0.01) { if (this.yawIdle < 3.95) this.yaw += this.yawVel * dt; this.yawVel *= Math.exp(-dt * 4); }
     this.yawIdle -= dt; if (this.yawIdle < 0) { let d = -0.62 + Math.sin(this.t * 0.32) * 0.35 - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 1.4); }
     this.shop.table.rotation.y = this.yaw; this.arc.rotation.y = this.yaw;
-    for (const o of this.arc.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.34 + Math.sin(this.t * 6) * 0.1;
+    for (const o of this.arc.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = (o.userData.op as number) * (0.85 + Math.sin(this.t * 5) * 0.15);
     if (v) { this.pop = Math.max(0, this.pop - dt * 3); v.hop = this.pop; v.animate(dt); }
     const span = (this.view.bottom - this.view.top) * this.cssH, need = 2.95;
     const viewH = Math.max((need * this.cssH) / span, (3.55 / this.cssW) * this.cssH);
