@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HALF_H, HALF_W, MAX_RINGS, type Crate } from '../sim/battle';
+import { L } from '../i18n';
 import { Kit, shared } from './kit';
 import { solid } from './material';
 import { BLACK, BONE, DARK, GOLD, IRON, STEEL } from './partModels';
@@ -39,7 +40,7 @@ function deckTexture(theme: Theme, id: string): THREE.CanvasTexture {
   g.fillStyle = 'rgba(236,232,214,.62)';
   for (let y = PX * 3; y < H - PX * 3; y += PX) g.fillRect(W / 2 - 3, y, 6, PX * 0.55);
   for (const [y, d] of [[PX * 1.6, -1], [H - PX * 1.6, 1]]) for (const o of [0, 13]) { g.beginPath(); g.moveTo(W / 2 - 26, y + o * d); g.lineTo(W / 2, y + (o + 13) * d); g.lineTo(W / 2 + 26, y + o * d); g.lineTo(W / 2 + 26, y + (o - 7) * d); g.lineTo(W / 2, y + (o + 6) * d); g.lineTo(W / 2 - 26, y + (o - 7) * d); g.fill(); }
-  g.save(); g.translate(PX * 1.55, H / 2); g.rotate(-Math.PI / 2); g.font = '900 34px "Big Shoulders Stencil"'; g.textAlign = 'center'; g.fillStyle = 'rgba(236,232,214,.4)'; g.fillText({ dock: 'DOCK 7', tank: 'KEIN FEUER', nacht: 'STILLGELEGT' }[id] ?? '', 0, 10); g.restore();
+  g.save(); g.translate(PX * 1.55, H / 2); g.rotate(-Math.PI / 2); g.font = '900 34px "Big Shoulders Stencil"'; g.textAlign = 'center'; g.fillStyle = 'rgba(236,232,214,.4)'; g.fillText({ dock: 'DOCK 7', tank: L('KEIN FEUER', 'NO FLAMES'), nacht: L('STILLGELEGT', 'OUT OF ORDER') }[id] ?? '', 0, 10); g.restore();
   // Gitterroste
   for (const [x, y] of [[1.4, 1.8], [7.6, 1.8], [1.4, 13.2], [7.6, 13.2], [7.6, 7.5]]) { const a = (x - 0.45) * PX, b = (y - 0.4) * PX; g.fillStyle = '#20302f'; g.fillRect(a, b, 27, 24); g.fillStyle = '#5d6f6e'; for (let i = 0; i < 6; i++) g.fillRect(a + 2 + i * 4, b + 2, 2, 20); }
   // Warnkante

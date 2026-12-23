@@ -1,4 +1,4 @@
-# Stand 1.0 und Abweichungen vom Konzept
+# Stand 1.1 und Abweichungen vom Konzept
 
 ## Was anders ist
 
@@ -7,7 +7,10 @@
 | Vier Slots, eine Hauptwaffe | Fahrwerk plus zwei bis sechs Plätze am Bot, jedes Teil passt an jeden Platz | Der Bot soll sichtbar wachsen, und der Einbauort soll mehr bedeuten als vorn oder hinten |
 | Energiebudget | entfällt, Plätze sind die Grenze | Ein Limit reicht, zwei machen das Handy-Display voll |
 | Hauptwaffe bestimmt die Distanz | Planer wertet alle Teile aus und sucht Abstand und Blickwinkel | Breitseiten, Rückwärtsfahren und Umkreisen entstehen aus dem Bau |
-| TP nur am Rumpf | Jedes Teil hat eigene TP und kann abreißen | Name des Spiels, und Niederlagen lassen sich an einem Teil festmachen |
+| TP nur am Rumpf | Jedes Teil hat eigene TP. Technik und Schilde reißen ab, Waffen bleiben dran und laden beschädigt halb so schnell | Niederlagen lassen sich an einem Teil festmachen, und niemand steht ohne Waffe da |
+| Fusion per Hand | Gleiche Teile verschmelzen immer von selbst, wo sie auch liegen | Kein Suchen, kein vergessenes Paar |
+| kein Wetter | Ab Runde 2 oft Wetter für alle Kämpfe der Runde: stärkt und schwächt bestimmte Teile | Grund, die Bank zu nutzen und umzubauen, statt eine Waffe hochzuziehen |
+| Teile wechseln nur über den Shop | Umschmieden: einmal pro Runde ein Teil gegen ein anderes mit gleich vielen Sternen | Wechsel der Richtung kostet nicht mehr alle Sterne |
 | Drei Angebote | Vier Angebote, drei Preisstufen, Ware festhalten, Ausbau wird jede Runde billiger | Mehr echte Entscheidungen pro Runde |
 | 4 Muttern, dann 6 | 5, steigend bis 10, unbegrenzt sparen, +1 nach Niederlage | Mehr Plätze brauchen mehr Teile |
 | keine dauerhaften Boni in der Partie | Fracht in Runde 2, 5, 8, 11: eine von drei Verbesserungen | Jede Partie bekommt eine eigene Richtung |
@@ -20,16 +23,19 @@ Unverändert: vier Teilnehmer, zehn Leben, Rotation mit Kopien, Lebensabzug nach
 
 ## Messwerte
 
-24 KI-Turniere mit je vier zufälligen Profilen (`npm run balance`):
+48 KI-Turniere mit je vier zufälligen Profilen (`npm run balance`), Stand 1.1:
 
-- 9 bis 10 Runden pro Partie, 17 Sekunden pro Kampf. 80 % der Kämpfe liegen zwischen 9 und 26 Sekunden.
-- Siegquote der Bots mit einem bestimmten Teil: 34 % (Puffer) bis 58 % (Trafo, Nagler). Bei seltenen Teilen sind das um die 50 Kämpfe, also grob.
-- Durchschnittlicher Platz je Profil 2,2 (Funke, Amboss) bis 2,7 (Krabbe).
+- Rund 10 Runden pro Partie, 15 Sekunden pro Kampf. 80 % der Kämpfe liegen zwischen 8 und 24 Sekunden.
+- Siegquote der Bots mit einem bestimmten Teil: 41 % (Puffer) bis 58 % (Trafo).
+- Durchschnittlicher Platz je Profil 2,0 (Amboss) bis 2,9 (Rost), der Rest um 2,5.
+- Passt ein Bot besser zum Wetter als der andere, gewinnt er bei Regen in 69 % der Kämpfe, bei Magnetkran 61 %, Nebel 60 %, Hitze 58 %. Bei Glatteis (50 %) und Springflut (47 %) ist noch kein Vorteil messbar. `npx vite-node tools/wetter.ts` misst das je Teil.
 
 ## Offen
 
 - Versteht man nach einer Niederlage, welches Teil man umsetzen will?
 - Ist „Normal“ für Menschen zu leicht oder zu schwer? KI gegen KI sagt darüber nichts.
-- Puffer, Eiskanone und Slicks sind eher schwach.
+- Puffer und Slicks sind eher schwach, Rost verliert öfter als die anderen.
+- Sorgen Wetter und Umschmieden wirklich dafür, dass man öfter umbaut?
+- Glatteis und Springflut wirken bisher kaum.
 - Auf echten Handys ist noch nicht gemessen, wie flüssig es läuft und wie warm das Gerät wird.
 - Mehrspieler ist nicht begonnen. Die Simulation ist dafür schon von der Darstellung getrennt.

@@ -4,6 +4,7 @@ import { Battle } from '../src/sim/battle';
 import { PROFILES, aiTurn } from '../src/sim/ai';
 import { createBattle, emptySpec, newMatch, resolveRound } from '../src/sim/match';
 import { PARTS, SHOP_PARTS, type Mount } from '../src/sim/parts';
+import { weatherEffect } from '../src/sim/weather';
 import { Rng } from '../src/sim/rng';
 
 const n = Number(process.argv[2] ?? 24);
@@ -45,6 +46,8 @@ console.log('ms pro Kampf', ((Date.now() - t0) / fights).toFixed(1));
 
 // 2) Ganze Turniere, nur KI.
 const place: Record<string, number[]> = {}; let rounds = 0, time = 0, fc = 0, draws = 0, zero = 0; const times: number[] = [];
+/** Je Wetter: [Kämpfe, Siege des besser angepassten Bots, Zeit]. */
+const sky: Record<string, [number, number, number, number]> = {}; let kinds = 0, pilots = 0;
 const usage: Record<string, [number, number]> = {}; const stars = [0, 0, 0, 0, 0]; const perRound: Record<number, number[]> = {};
 for (let i = shift * 1000; what !== 'teile' && i < shift * 1000 + n; i++) {
   const ps = new Rng(i + 1).shuffle([...PROFILES]).slice(0, 4);
@@ -55,13 +58,15 @@ for (let i = shift * 1000; what !== 'teile' && i < shift * 1000 + n; i++) {
       const b = createBattle(m, pair); const result = b.run();
       time += result.time; times.push(result.time); (perRound[m.round] ??= []).push(result.time); fc++; if (result.winner < 0) draws++;
       if (b.bots[0].dealt < 1 || b.bots[1].dealt < 1) zero++;
+      const fit = b.bots.map((q) => q.parts.reduce((a, x) => a + weatherEffect(m.weather, x.def) * x.star, 0)), k = (sky[m.weather] ??= [0, 0, 0, 0]); k[0]++; k[3] += result.time;
+      if (fit[0] !== fit[1] && result.winner >= 0) { k[1]++; if (result.winner === (fit[0] > fit[1] ? 0 : 1)) k[2]++; }
       ([0, 1] as const).forEach((s) => { for (const q of [...Object.values(b.bots[s].spec.mounts), b.bots[s].spec.drive]) if (q) { const u = (usage[q.id] ??= [0, 0]); u[1]++; if (result.winner === s) u[0]++; } });
       return { pair, result, maxHp: [b.bots[0].maxHp, b.bots[1].maxHp] as [number, number] };
     });
     resolveRound(m, res);
   }
   rounds += m.round;
-  for (const p of m.pilots) { (place[p.profile] ??= []).push(p.place); for (const q of Object.values(p.spec.mounts)) if (q) stars[q.star]++; }
+  for (const p of m.pilots) { pilots++; kinds += new Set(Object.values(p.spec.mounts).map((q) => q?.id)).size; (place[p.profile] ??= []).push(p.place); for (const q of Object.values(p.spec.mounts)) if (q) stars[q.star]++; }
 }
 times.sort((a, b) => a - b);
 if (what !== 'teile') console.log(`Turniere ${n}, Runden Ø ${(rounds / n).toFixed(1)}, Kampf Ø ${(time / fc).toFixed(1)}s (10%: ${times[Math.floor(fc * 0.1)].toFixed(1)}, 90%: ${times[Math.floor(fc * 0.9)].toFixed(1)}), Remis ${pct(draws, fc)}, einseitig ohne Treffer ${pct(zero, fc)}`);
@@ -69,3 +74,5 @@ console.log('Kampfzeit je Runde', Object.entries(perRound).map(([r, t]) => `${r}
 console.log('Sterne am Ende', stars.slice(1).join(' / '));
 for (const [k, v] of Object.entries(place)) console.log(k.padEnd(8), 'Ø Platz', (v.reduce((a, b) => a + b, 0) / v.length).toFixed(2), 'Siege', pct(v.filter((x) => x === 1).length, v.length));
 console.log(Object.entries(usage).sort((a, b) => b[1][0] / b[1][1] - a[1][0] / a[1][1]).map(([k, [w, c]]) => `${PARTS[k].id}:${pct(w, c)}(${c})`).join('  '));
+console.log('Wetter', Object.entries(sky).map(([w, [c, d, x, t]]) => `${w}: ${c} Kämpfe, passender Bot gewinnt ${pct(x, d)}, ${(t / c).toFixed(1)}s`).join(' | '));
+console.log('verschiedene Teile am Bot am Ende', (kinds / Math.max(1, pilots)).toFixed(2));
