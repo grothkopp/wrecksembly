@@ -1,6 +1,6 @@
 # Entwicklungsvorschau auf GitHub Pages
 
-Zieladresse nach dem ersten erfolgreichen Spiel-Build ist [grothkopp.github.io/wrecksembly/](https://grothkopp.github.io/wrecksembly/). GitHub Pages verwendet GitHub Actions als Quelle. Aktuell enthält das Repository die Spezifikation und die Veröffentlichungsautomatik. Es gibt noch keinen Spielclient und keine Startseite.
+Das Spiel liegt unter [grothkopp.github.io/wrecksembly/](https://grothkopp.github.io/wrecksembly/). GitHub Pages verwendet GitHub Actions als Quelle.
 
 ## Vertrag für die spätere Implementierung
 
