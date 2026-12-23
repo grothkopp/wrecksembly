@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { botRadius, effectiveParts, mountOffset, type BotState } from '../sim/battle';
+import { SWIVEL, botRadius, effectiveParts, mountOffset, type BotState } from '../sim/battle';
 import { MOUNT_ANGLE, PARTS, isRoof, type BotSpec, type Mount } from '../sim/parts';
 import { Kit, decal, stencilTexture } from './kit';
 import { fxMat, solid } from './material';
@@ -192,6 +192,8 @@ export class BotView {
     const group = new THREE.Group();
     group.position.copy(this.mountPoint(mount)); group.rotation.y = -MOUNT_ANGLE[mount];
     group.scale.setScalar(roof ? 1.02 : 0.95);
+    // Seitlich liegt das Sägeblatt flach und ragt weiter heraus.
+    if (id === 'saege' && (mount === 'left' || mount === 'right')) { view.pivot.rotation.x = Math.PI / 2; view.root.scale.setScalar(1.18); }
     group.add(view.root); this.body.add(group);
     group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = this.mat; });
     this.parts.push({ mount, id, star, view, group, kick: 0, broken: false, pop: 0, flash: 0 });
@@ -213,10 +215,14 @@ export class BotView {
       const q = b.parts.find((s) => s.mount === p.mount); if (!q) continue;
       const rel = q.aim - (isRoof(p.mount) ? 0 : MOUNT_ANGLE[p.mount]);
       // Seitlich Montiertes schwenkt nur ein Stück, sonst dreht es sich in den eigenen Rumpf.
-      const lim = isRoof(p.mount) ? Math.PI : p.id === 'saege' || p.id === 'hammer' ? 0.45 : 0.85;
+      const side = p.mount === 'left' || p.mount === 'right', flat = p.id === 'saege' && side, swing = SWIVEL.has(q.def.kind) && !isRoof(p.mount);
+      const lim = isRoof(p.mount) ? Math.PI : flat ? 0 : swing ? 2.05 : p.id === 'saege' || p.id === 'hammer' ? 0.45 : 0.85;
       const turn = Math.atan2(Math.sin(rel), Math.cos(rel));
-      p.view.pivot.rotation.y = -THREE.MathUtils.clamp(turn, -lim, lim);
-      p.view.pivot.rotation.x = q.worn ? 0.28 : 0;
+      const shown = THREE.MathUtils.clamp(turn, -lim, lim);
+      p.view.pivot.rotation.y = -shown;
+      p.view.pivot.rotation.x = (flat ? Math.PI / 2 : 0) + (q.worn ? 0.28 : 0);
+      // Weit ausgeschwenkte Waffen rücken nach außen, damit sie am Rumpf vorbeikommen.
+      p.view.root.position.x = swing ? Math.min(1, Math.max(0, Math.abs(shown) - 0.5)) * 0.24 : 0;
       if (q.broken && !p.broken) { p.broken = true; p.group.visible = false; }
       if (!q.broken && p.broken) { p.broken = false; p.group.visible = true; p.pop = 1; }
     }
@@ -241,7 +247,7 @@ export class BotView {
     this.tiltX *= Math.exp(-dt * 9); this.tiltZ *= Math.exp(-dt * 9);
     this.body.rotation.x = this.tiltX + THREE.MathUtils.clamp(side * 0.02, -0.12, 0.12); this.body.rotation.z = this.tiltZ + THREE.MathUtils.clamp(fwd * 0.012, -0.1, 0.1);
     this.flash = Math.max(0, this.flash - dt * 6);
-    const u = this.mat.userData.u; u.uFlash.value = this.flash > 0.55 ? 0.6 : 0;
+    const u = this.mat.userData.u; u.uFlash.value = this.flash > 0.55 ? 0.28 : 0;
     for (const p of this.parts) {
       p.kick = Math.max(0, p.kick - dt * 5.5);
       const hammer = p.id === 'hammer' || p.id === 'feder';

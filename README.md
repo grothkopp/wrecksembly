@@ -4,11 +4,11 @@ Baue aus wenigen Teilen einen Kampfroboter, probiere ihn in der Werkstatt aus un
 
 **Spielen:** [grothkopp.github.io/wrecksembly](https://grothkopp.github.io/wrecksembly/) · am besten auf dem Handy im Hochformat, über „Zum Home-Bildschirm“ auch im Vollbild und offline.
 
-**Stand 1.1.** Deutsch und Englisch, umschaltbar im Menü. Eine ganze Partie gegen drei KI-Piloten, 24 Teile, vier Rümpfe, sechs Gegner, drei Arenen. Läuft vollständig im Browser, ohne Konto und ohne Server.
+**Stand 1.2.** Deutsch und Englisch, umschaltbar im Menü. Eine ganze Partie gegen drei KI-Piloten, 24 Teile, vier Rümpfe, sechs Gegner, drei Arenen. Läuft vollständig im Browser, ohne Konto und ohne Server.
 
 ## So spielt es sich
 
-Der Platz ist der Plan. Jedes Teil sitzt auf Dach, Front, Heck, links, rechts oder Achterdeck, und daraus ergibt sich von selbst, wie der Bot fährt. Säge vorn sucht Kontakt, Nagler links fährt Breitseiten, Laser am Heck kämpft im Wegfahren. Treffer landen auf der Seite, von der sie kommen, und treffen dort die Teile: Schilde und Technik reißen ab, Waffen schießen beschädigt langsamer weiter.
+Der Platz ist der Plan. Jedes Teil sitzt auf Dach, Front, Heck, links, rechts oder Achterdeck, und daraus ergibt sich von selbst, wie der Bot fährt. Die Waffe mit der kürzesten Reichweite gibt den Plan vor: Säge vorn sucht Kontakt, Nagler links fährt Breitseiten, Laser am Heck kämpft im Wegfahren. Treffer landen auf der Seite, von der sie kommen, und treffen dort die Teile: Schilde und Technik reißen ab, Waffen schießen beschädigt langsamer weiter.
 
 Gleiche Teile verschmelzen von selbst. Das Wetter der Runde stärkt manche Teile und schwächt andere, und einmal pro Runde lässt sich ein Teil in ein anderes mit gleich vielen Sternen umschmieden.
 

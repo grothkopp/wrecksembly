@@ -5,9 +5,9 @@ import { CHASSIS, FAMILIES, MODS, MOUNT_NAMES, PARTS, type Family, type Mount } 
 
 /** Englische Fassung der Kataloge. Deutsch steht direkt an den Teilen. */
 export const PART_EN: Record<string, [string, string, string]> = {
-  nagler: ['Nailer', 'Hammers out nails nonstop.', 'On a side, your bot fires broadsides.'],
-  saege: ['Buzz saw', 'Chews through anything it touches.', 'In front, the bot goes in close. On the roof it cuts all round, but weaker.'],
-  platte: ['Bulkhead', 'Soaks up every hit on its side.', 'The bot turns this side toward the enemy.'],
+  nagler: ['Nailer', 'Hammers out nails nonstop.', 'On a side it fires broadsides, unless a melee weapon leads.'],
+  saege: ['Buzz saw', 'Chews through anything it touches.', 'Sends the bot into close combat. On a side the blade lies flat.'],
+  platte: ['Bulkhead', 'Soaks up every hit on its side.', 'Belongs on the side the red arrow in the workshop points to.'],
   ketten: ['Tracks', 'Turn on the spot, hard to shove.', 'Good when one side has to face the enemy.'],
   hammer: ['Ram', 'One blow that flings enemies across the dock.', 'Knocks enemies away from the side you want safe.'],
   kran: ['Deck crane', 'Repairs in battle and rehangs lost parts.', 'Belongs where the enemy cannot reach.'],
@@ -21,7 +21,7 @@ export const PART_EN: Record<string, [string, string, string]> = {
   kissen: ['Hovercraft', 'Floats in any direction, but slides.', 'Turns any side to the enemy. Knocks carry you far.'],
   spule: ['Tesla coil', 'Lightning never misses and throws weapons off beat.', 'Covers almost half a circle. Mid range.'],
   schild: ['Shield', 'Swallows damage from all sides, recharges again and again.', 'Up right from the start.'],
-  rail: ['Railgun', 'One shot across the whole dock, even through crates.', 'Narrow angle. On the roof it turns freely.'],
+  rail: ['Railgun', 'One shot across the whole dock, even through crates.', 'Full reload speed only straight ahead. On the roof it turns freely.'],
   trafo: ['Transformer', 'All other parts reload 25% faster.', 'Pays off when the bot is fully loaded.'],
   netz: ['Net gun', 'Pins the enemy to the ground.', 'In front it holds prey for the saw. At the rear it saves your exhaust.'],
   minen: ['Minelayer', 'Drops sea mines wherever the bot drives.', 'Ideal at the rear when you are being chased.'],

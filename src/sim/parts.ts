@@ -44,9 +44,9 @@ export const FAMILY_IDS = Object.keys(FAMILIES) as Family[];
 
 const defs: PartDef[] = [
   // --- Werft ---
-  { id: 'nagler', name: 'Nagler', kind: 'gun', fam: 'werft', tier: 1, cost: 2, hp: 24, dmg: 2.1, cd: 0.2, range: 4.6, speed: 15, arc: 50, blurb: 'Hämmert Nägel im Dauerfeuer.', tip: 'Seitlich montiert fährt dein Bot Breitseiten.' },
-  { id: 'saege', name: 'Kreissäge', kind: 'saw', fam: 'werft', tier: 1, cost: 2, hp: 38, dmg: 5.4, cd: 0.25, range: 0.75, arc: 60, blurb: 'Frisst sich bei Kontakt durch alles.', tip: 'Vorn sucht der Bot den Nahkampf. Auf dem Dach sägt sie rundum, aber schwächer.' },
-  { id: 'platte', name: 'Spundwand', kind: 'plate', fam: 'werft', tier: 1, cost: 2, hp: 72, blurb: 'Fängt Treffer auf ihrer Seite komplett ab.', tip: 'Der Bot dreht dem Gegner die Seite mit der Wand zu.' },
+  { id: 'nagler', name: 'Nagler', kind: 'gun', fam: 'werft', tier: 1, cost: 2, hp: 24, dmg: 2.1, cd: 0.2, range: 4.6, speed: 15, arc: 50, blurb: 'Hämmert Nägel im Dauerfeuer.', tip: 'Ohne Nahkampfwaffe fährt der Bot damit seitlich Breitseiten.' },
+  { id: 'saege', name: 'Kreissäge', kind: 'saw', fam: 'werft', tier: 1, cost: 2, hp: 38, dmg: 5.4, cd: 0.25, range: 0.75, arc: 60, blurb: 'Frisst sich bei Kontakt durch alles.', tip: 'Schickt den Bot in den Nahkampf. An der Seite liegt das Blatt flach.' },
+  { id: 'platte', name: 'Spundwand', kind: 'plate', fam: 'werft', tier: 1, cost: 2, hp: 72, blurb: 'Fängt Treffer auf ihrer Seite komplett ab.', tip: 'Gehört auf die Seite, zu der in der Werkstatt der rote Pfeil zeigt.' },
   { id: 'ketten', name: 'Ketten', kind: 'drive', fam: 'werft', tier: 1, cost: 2, hp: 0, drive: { speed: 2.7, accel: 9, turn: 3.4, omni: false, push: 0.4, grip: 6 }, blurb: 'Drehen auf der Stelle, kaum wegzuschieben.', tip: 'Gut, wenn eine bestimmte Seite zum Gegner zeigen muss.' },
   { id: 'hammer', name: 'Ramme', kind: 'hammer', fam: 'werft', tier: 2, cost: 3, hp: 42, dmg: 21, cd: 1.7, range: 1.0, power: 7, arc: 60, blurb: 'Ein Schlag, der Gegner durchs Dock schleudert.', tip: 'Schlägt Gegner von den Seiten weg, die du schützen willst.' },
   { id: 'kran', name: 'Bordkran', kind: 'crane', fam: 'werft', tier: 3, cost: 4, hp: 30, power: 3.4, cd: 6, blurb: 'Flickt im Kampf und hängt abgerissene Teile wieder an.', tip: 'Gehört dahin, wo der Gegner nicht hinkommt.' },
@@ -54,7 +54,7 @@ const defs: PartDef[] = [
   { id: 'flammer', name: 'Brenner', kind: 'flame', fam: 'raffinerie', tier: 1, cost: 2, hp: 24, dmg: 1.9, cd: 0.15, range: 2.7, power: 3, arc: 45, blurb: 'Kurzer Feuerkegel, der nachbrennt.', tip: 'Am Heck verbrennt er Verfolger.' },
   { id: 'nitro', name: 'Nitrotank', kind: 'nitro', fam: 'raffinerie', tier: 1, cost: 2, hp: 28, cd: 3.2, power: 9, dmg: 28, blurb: 'Schubst den Bot ruckartig los. Rammen tut weh.', tip: 'Schiebt weg von seiner Seite. Am Heck wird er zum Rammbock.' },
   { id: 'rallye', name: 'Slicks', kind: 'drive', fam: 'raffinerie', tier: 1, cost: 2, hp: 0, drive: { speed: 5.6, accel: 13, turn: 4.6, omni: false, push: 0.85, grip: 6 }, blurb: 'Das schnellste Fahrwerk im Hafen.', tip: 'Braucht Platz zum Wenden. Stark für Breitseiten.' },
-  { id: 'moerser', name: 'Mörser', kind: 'mortar', fam: 'raffinerie', tier: 2, cost: 3, hp: 26, dmg: 36, cd: 2.4, range: 9, minRange: 2, speed: 8, power: 1.5, arc: 70, blurb: 'Schießt im Bogen über Kisten. Flächenschaden.', tip: 'Trifft aus der Nähe nichts. Halte den Gegner fern oder fest.' },
+  { id: 'moerser', name: 'Mörser', kind: 'mortar', fam: 'raffinerie', tier: 2, cost: 3, hp: 26, dmg: 41, cd: 2.4, range: 9, minRange: 2, speed: 8, power: 1.5, arc: 70, blurb: 'Schießt im Bogen über Kisten. Flächenschaden.', tip: 'Trifft aus der Nähe nichts. Halte den Gegner fern oder fest.' },
   { id: 'feder', name: 'Puffer', kind: 'spring', fam: 'raffinerie', tier: 2, cost: 3, hp: 34, dmg: 32, cd: 2.6, range: 1.5, power: 11, arc: 60, blurb: 'Eisenbahnpuffer. Katapultiert jeden weg, der zu nah kommt.', tip: 'Deckt genau eine Seite. Schützt Fernkämpfer.' },
   { id: 'raketen', name: 'Raketen', kind: 'rocket', fam: 'raffinerie', tier: 3, cost: 4, hp: 28, dmg: 9.5, cd: 3, range: 9.5, speed: 6.5, power: 4, arc: 180, blurb: 'Vier Raketen, die ihr Ziel selbst finden.', tip: 'Ausrichtung egal. Gut für den Platz, der übrig bleibt.' },
   // --- Umspannwerk ---
@@ -62,7 +62,7 @@ const defs: PartDef[] = [
   { id: 'kissen', name: 'Luftkissen', kind: 'drive', fam: 'umspannwerk', tier: 2, cost: 3, hp: 0, drive: { speed: 4.0, accel: 5, turn: 3.6, omni: true, push: 1.5, grip: 1.6 }, blurb: 'Schwebt in jede Richtung, rutscht aber.', tip: 'Dreht jede Seite zum Gegner. Stöße tragen dich weit.' },
   { id: 'spule', name: 'Blitzspule', kind: 'tesla', fam: 'umspannwerk', tier: 2, cost: 3, hp: 26, dmg: 9.5, cd: 0.95, range: 3.5, power: 0.35, arc: 100, blurb: 'Blitze treffen immer und bringen Waffen aus dem Takt.', tip: 'Deckt fast den halben Kreis. Mittlere Distanz.' },
   { id: 'schild', name: 'Schild', kind: 'shield', fam: 'umspannwerk', tier: 2, cost: 3, hp: 22, cd: 6.5, power: 26, blurb: 'Schluckt Schaden von allen Seiten, lädt immer wieder nach.', tip: 'Steht zu Kampfbeginn sofort.' },
-  { id: 'rail', name: 'Railgun', kind: 'rail', fam: 'umspannwerk', tier: 3, cost: 4, hp: 24, dmg: 42, cd: 3.4, range: 12, power: 5, arc: 30, blurb: 'Ein Schuss quer durchs Dock, auch durch Kisten.', tip: 'Enger Schusswinkel. Auf dem Dach dreht sie frei.' },
+  { id: 'rail', name: 'Railgun', kind: 'rail', fam: 'umspannwerk', tier: 3, cost: 4, hp: 24, dmg: 42, cd: 3.4, range: 12, power: 5, arc: 30, blurb: 'Ein Schuss quer durchs Dock, auch durch Kisten.', tip: 'Lädt nur geradeaus voll. Auf dem Dach dreht sie frei.' },
   { id: 'trafo', name: 'Trafo', kind: 'trafo', fam: 'umspannwerk', tier: 3, cost: 4, hp: 26, power: 0.25, blurb: 'Alle anderen Teile laden 25 % schneller.', tip: 'Lohnt sich, wenn der Bot voll bestückt ist.' },
   // --- Fischerei ---
   { id: 'netz', name: 'Netzwerfer', kind: 'net', fam: 'fischerei', tier: 1, cost: 2, hp: 26, dmg: 9, cd: 4, range: 4, power: 1.8, speed: 9, arc: 55, blurb: 'Hält den Gegner am Boden fest.', tip: 'Vorn hält er Beute für die Säge. Hinten rettet er dir den Auspuff.' },

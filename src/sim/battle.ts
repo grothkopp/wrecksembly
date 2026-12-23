@@ -30,7 +30,9 @@ export interface PartState {
   cd: number;
   /** Blickrichtung relativ zum Bot. */
   aim: number;
-  dmgMul: number; rangeMul: number; arc: number;
+  dmgMul: number; rangeMul: number;
+  /** Halbe Winkel: core volle Wirkung, arc äußerste Grenze. */
+  arc: number; core: number;
   /** Vorberechnet für die Fahrplanung. */
   base: number; dps: number; roof: boolean; reach: number; plan: 0 | 1 | 2 | 3 | 4;
   dealt: number; blocked: number; uses: number;
@@ -125,6 +127,27 @@ export function maxHull(spec: BotSpec): number {
 export const WORN_RATE = 0.5;
 /** Diese Teile schauen immer von ihrer Montageseite weg und drehen sich nicht zum Gegner. */
 const FIXED = new Set(['plate', 'spikes', 'shield', 'crane', 'trafo', 'nitro', 'mine', 'spring']);
+/** Diese Waffen sitzen auf einem Drehkranz und reichen auch über ihre eigene Seite hinaus. */
+export const SWIVEL = new Set(['gun', 'laser', 'frost', 'harpoon', 'net', 'flame', 'rail', 'mortar', 'tesla']);
+/** So weit schwenken sie nach jeder Seite: links und rechts montiert reicht das bis knapp über geradeaus. */
+const SWING = 115;
+/** Ladetempo außerhalb des Kernbereichs. */
+export const TURNED_RATE = 0.75;
+/** Wirkbereich eines Teils an seinem Platz, als halbe Winkel: core volle Wirkung, arc äußerste Grenze. */
+export function partArc(id: string, mount: Mount, chassis = 'keil'): { core: number; arc: number } {
+  const def = PARTS[id], k = def.kind, extra = chassis === 'boje' && !isRoof(mount) ? rad(20) : 0;
+  if (k === 'plate') return { core: rad(45), arc: rad(45) };
+  if (isRoof(mount)) return { core: Math.PI, arc: Math.PI };
+  // Seitlich liegt das Sägeblatt flach und schneidet die ganze Flanke entlang.
+  const own = k === 'saw' && (mount === 'left' || mount === 'right') ? 100 : (def.arc ?? 180);
+  const core = Math.min(Math.PI, rad(own) + extra);
+  return { core, arc: SWIVEL.has(k) ? Math.min(Math.PI, Math.max(core, rad(SWING) + extra)) : core };
+}
+/** Seiten, die ein Teil an diesem Platz abdeckt. */
+export function reaches(id: string, mount: Mount, chassis = 'keil'): Mount[] {
+  const { arc } = partArc(id, mount, chassis);
+  return (['front', 'left', 'right', 'rear'] as Mount[]).filter((m) => Math.abs(wrap(MOUNT_ANGLE[m] - MOUNT_ANGLE[mount])) <= arc);
+}
 const WEAPON_KINDS = new Set(['gun', 'saw', 'laser', 'flame', 'mortar', 'tesla', 'hammer', 'frost', 'harpoon', 'rocket', 'rail', 'spikes']);
 
 function makeBot(spec: BotSpec, side: 0 | 1, lane: number, weather: Weather = 'klar'): BotState {
@@ -151,13 +174,12 @@ function makeBot(spec: BotSpec, side: 0 | 1, lane: number, weather: Weather = 'k
     const maxHp = def.hp * STAR_MULT[p.star] * hpMul;
     const range = def.range ?? 1, scope = mods.has('fernrohr') && range > 2 ? 1.3 : 1;
     const rangeMul = weather === 'nebel' && range > 2 ? Math.min(scope, FOG_RANGE / range) : scope;
-    let arc = isRoof(p.mount) ? Math.PI : rad(def.arc ?? 180);
-    if (!isRoof(p.mount) && ch.id === 'boje') arc = Math.min(Math.PI, arc + rad(20));
+    const { core, arc } = partArc(p.id, p.mount, ch.id);
     return {
       mount: p.mount, def, star: p.star, hp: maxHp, maxHp, broken: false, worn: false,
       cd: def.kind === 'shield' ? 0 : def.kind === 'net' || def.kind === 'spring' ? 0.3 : (def.cd ?? 1) * 0.6,
       aim: MOUNT_ANGLE[p.mount], dmgMul, rangeMul,
-      arc, base: MOUNT_ANGLE[p.mount], dps: ((def.dmg ?? 0) / (def.cd ?? 1)) * dmgMul, roof: isRoof(p.mount),
+      core, arc, base: MOUNT_ANGLE[p.mount], dps: ((def.dmg ?? 0) / (def.cd ?? 1)) * dmgMul, roof: isRoof(p.mount),
       reach: range * rangeMul,
       plan: def.kind === 'plate' ? 1 : def.kind === 'spikes' ? 2 : def.kind === 'net' || def.kind === 'spring' ? 3 : WEAPON_KINDS.has(def.kind) ? 4 : 0,
       dealt: 0, blocked: 0, uses: 0, repair: 0, burst: 0,
@@ -193,7 +215,7 @@ function partValue(p: PartState, d: number, phi: number): number {
   if (p.plan === 3) return 1.5;
   if (d < (p.def.minRange ?? -1)) return 0;
   const k = p.def.kind;
-  const dps = p.dps * (p.worn ? WORN_RATE : 1) * (off <= p.arc * 0.85 ? 1 : 0.7);
+  const dps = p.dps * (p.worn ? WORN_RATE : 1) * (off > p.core ? TURNED_RATE : off <= p.arc * 0.85 || p.arc > p.core ? 1 : 0.7);
   const edge = k === 'saw' || k === 'hammer' ? 0.85 : 0.92;
   let v = dps * (d <= rng * edge ? 1 : 0.6);
   // Kugeln treffen aus der Nähe besser, Mörser braucht Abstand.
@@ -203,22 +225,44 @@ function partValue(p: PartState, d: number, phi: number): number {
   return v;
 }
 
-export interface Tactic { d: number; phi: number; label: string; detail: string }
+export interface Tactic { d: number; phi: number; label: string; detail: string; lead: PartState | null }
+
+/**
+ * Die Waffe mit der kürzesten Reichweite führt: Der Bot stellt sich so, dass sie trifft, alle anderen
+ * richten sich danach. Bei gleicher Reichweite führt die stärkere, dann die weiter vorn montierte.
+ */
+export function leader(b: BotState): PartState | null {
+  let best: PartState | null = null;
+  for (const p of b.parts) {
+    if (p.broken || p.plan !== 4 || p.def.kind === 'rocket') continue;
+    if (!best) { best = p; continue; }
+    const dr = p.reach - best.reach, dv = p.dps - best.dps;
+    if (dr < -0.05 || (dr < 0.05 && (dv > 0.01 || (dv > -0.01 && Math.abs(p.base) < Math.abs(best.base))))) best = p;
+  }
+  return best;
+}
 
 function planPose(me: BotState, foe: BotState | null, brave: number): { d: number; phi: number } {
+  const lead = leader(me);
+  const min = lead?.def.minRange ?? 0, maxD = lead ? Math.max(min + 0.2, lead.reach * 0.85) : 99;
+  // Nahkampf will gerade aufsetzen, Schützen dürfen ihren Kernbereich ausnutzen.
+  const melee = !!lead && lead.reach < 1.3, slack = lead ? (melee ? (lead.core > 1.5 ? lead.core * 0.55 : Math.min(lead.core * 0.45, 0.6)) : lead.core * 0.6) : 9;
   let best = -1e9, bd = 3, bp = 0;
   for (let i = 0; i < 18; i++) {
     const d = i < 3 ? 0.15 + i * 0.35 : 1.3 + (i - 3) * 0.5;
+    if (d > maxD || d < min) continue;
     let e = 0;
     // Gegner hält uns grob im Blick: nur Reichweite zählt voll, Rundum-Waffen immer.
     if (foe) for (const p of foe.parts) e += partValue(p, d, p.base) * (p.arc > 2 ? 1 : 0.7);
     // Nähe ist immer riskant, sonst kuschelt ein Laser grundlos.
     e = (e * 0.45 + (foe ? 3 : 5) / (1 + d)) * (1 - brave);
-    for (let j = 0; j < 16; j++) {
-      const phi = wrap((j * Math.PI) / 8);
+    for (let j = 0; j < 24; j++) {
+      const phi = wrap((j * Math.PI) / 12);
+      if (lead && Math.abs(wrap(phi - lead.base)) > slack && !lead.roof) continue;
       let v = -e;
       for (const p of me.parts) v += partValue(p, d, phi);
       v -= Math.abs(phi) * 0.12 + d * 0.06;
+      if (melee && !lead!.roof) v -= Math.abs(wrap(phi - lead!.base)) * (lead!.core > 1.5 ? 0.3 : 1.5);
       if (v > best + 1e-9) { best = v; bd = d; bp = phi; }
     }
   }
@@ -244,8 +288,11 @@ export function describeTactic(spec: BotSpec, weather: Weather = 'klar'): Tactic
     label = d > 4.6 ? L('Hält Abstand', 'Keeps away') : L('Mittlere Distanz', 'Mid range');
     detail = L(`Bleibt auf ${n} Felder`, `Stays at ${n} tiles`);
   }
-  return { d, phi, label, detail };
+  return { d, phi, label, detail, lead: leader(b) };
 }
+
+/** Lenkwirkung von Rädern im Stand. */
+const PIVOT = 0.45;
 
 export class Battle {
   bots: [BotState, BotState];
@@ -315,7 +362,10 @@ export class Battle {
     for (const p of me.parts) if (!p.broken) { v += partValue(p, dd, phi); total += p.dps * (p.worn ? WORN_RATE : 1); }
     let s = (v / total) * 1.6;
     s -= Math.abs(d - me.wantD) * 0.42;
-    s -= Math.abs(wrap(phi - me.wantPhi)) * 0.55;
+    // Dicht am Gegner zählt der Winkel doppelt, sonst schleift der Bot quer entlang.
+    // Räder und Ketten fahren erst einmal hin und drehen die Flanke auf den letzten Metern ein.
+    const far = me.wantD < 1.3 && d > 0.9;
+    s -= Math.abs(wrap(phi - me.wantPhi)) * (far && !me.drive.omni && Math.abs(me.wantPhi) > 0.6 && Math.abs(me.wantPhi) < 2.4 ? 0.12 : me.wantD < 1.3 && d < 2.5 ? 1.2 : 0.55);
     // Ränder und fallende Platten.
     const ahead = !this.opts.dummy && this.time > this.tideStart - 2 ? Math.min(MAX_RINGS, 1 + Math.floor(Math.max(0, this.time + 1.4 - this.tideStart) / TIDE_STEP)) : this.ring;
     const [hw, hh] = this.safe(ahead);
@@ -363,7 +413,7 @@ export class Battle {
       for (let i = 1; i <= H; i++) {
         if (D.omni) { a += s * tr * h; x += mx * sp * h; y += my * sp * h; }
         else {
-          const grip = me.driveId === 'ketten' ? 1 : Math.min(1, Math.abs(t));
+          const grip = me.driveId === 'ketten' ? 1 : Math.max(PIVOT, Math.abs(t));
           a += s * tr * h * grip * (t < 0 && grip < 1.01 && me.driveId !== 'ketten' ? -1 : 1);
           const v = t * sp * (t < 0 ? 0.75 : 1);
           x += Math.cos(a) * v * h; y += Math.sin(a) * v * h;
@@ -382,7 +432,7 @@ export class Battle {
         for (const s of [-1, 0, 1]) cand(0, s, mx, my);
       }
     } else {
-      for (const t of [-1, 0, 1]) for (const s of [-1, -0.5, 0, 0.5, 1]) cand(t, s, 0, 0);
+      for (const t of [-1, -0.4, 0, 0.4, 1]) for (const s of [-1, -0.5, 0, 0.5, 1]) cand(t, s, 0, 0);
     }
     // Festgefahren? Kurz zurücksetzen.
     const sped = Math.hypot(me.vx, me.vy);
@@ -405,7 +455,9 @@ export class Battle {
     } else {
       const fwd = b.vx * Math.cos(b.a) + b.vy * Math.sin(b.a);
       const tracks = b.driveId === 'ketten';
-      const grip = tracks ? 1 : clamp(fwd / 1.4, -1, 1);
+      // Räder drehen auch im Stand ein wenig, sonst klebt der Bot quer am Gegner fest.
+      const back = b.ctl.t < 0 || (b.ctl.t === 0 && fwd < -0.3);
+      const grip = tracks ? 1 : (back ? -1 : 1) * clamp(Math.abs(fwd) / 1.4, PIVOT, 1);
       b.a = wrap(b.a + b.ctl.s * tr * DT * grip);
       const v = b.ctl.t * sp * (b.ctl.t < 0 ? 0.75 : 1);
       tx = Math.cos(b.a) * v; ty = Math.sin(b.a) * v;
@@ -514,13 +566,14 @@ export class Battle {
         continue;
       }
       if (p.worn && p.repair > 0) { p.repair -= DT; if (p.repair <= 0) this.mend(me, p, 0.6); }
-      if (!frozen) p.cd -= DT * this.haste(me, p);
       const dx = foe.x - me.x, dy = foe.y - me.y;
       const dist = Math.hypot(dx, dy);
       const gap = dist - me.r - foe.r;
       const base = MOUNT_ANGLE[p.mount];
       const phi = wrap(Math.atan2(dy, dx) - me.a);
       const inArc = Math.abs(wrap(phi - base)) <= p.arc;
+      const turned = Math.abs(wrap(phi - base)) > p.core && p.arc > p.core;
+      if (!frozen) p.cd -= DT * this.haste(me, p) * (turned ? TURNED_RATE : 1);
       const want = inArc && !FIXED.has(k) ? phi : base;
       p.aim = wrap(p.aim + clamp(wrap(want - p.aim), -7 * DT, 7 * DT));
       if (frozen) continue;

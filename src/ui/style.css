@@ -198,3 +198,4 @@ u.wx.up { border-bottom: 13px solid var(--ok); border-top: 0; } u.wx.dn { border
 .duel b { overflow: hidden; } .duel.foe b { font-size: 19px; }
 @media (max-width: 400px) { .duel img { width: 46px; height: 46px; } .duel > span { padding: 0 4px; } .versus { font-size: 14px; } }
 #toast { width: max-content; }
+.foe-mark { position: absolute; transform: translate(-50%, -50%); background: var(--foe); color: #220803; font: 900 14px/1 var(--dp); text-transform: uppercase; padding: 2px 5px 3px; pointer-events: none; }

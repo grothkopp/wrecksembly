@@ -1,4 +1,4 @@
-# Stand 1.1 und Abweichungen vom Konzept
+# Stand 1.2 und Abweichungen vom Konzept
 
 ## Was anders ist
 
@@ -6,7 +6,8 @@
 |---|---|---|
 | Vier Slots, eine Hauptwaffe | Fahrwerk plus zwei bis sechs Plätze am Bot, jedes Teil passt an jeden Platz | Der Bot soll sichtbar wachsen, und der Einbauort soll mehr bedeuten als vorn oder hinten |
 | Energiebudget | entfällt, Plätze sind die Grenze | Ein Limit reicht, zwei machen das Handy-Display voll |
-| Hauptwaffe bestimmt die Distanz | Planer wertet alle Teile aus und sucht Abstand und Blickwinkel | Breitseiten, Rückwärtsfahren und Umkreisen entstehen aus dem Bau |
+| Hauptwaffe bestimmt die Distanz | Die Waffe mit der kürzesten Reichweite führt: Sie gibt Abstand und Seite vor, die anderen richten sich danach | Eine Säge kommt immer zum Einsatz, und man kann vorhersagen, wie der Bot fährt |
+| Teile schauen starr in ihre Richtung | Schusswaffen außen schwenken 115° nach jeder Seite, außerhalb ihres Kernbereichs laden sie 25 % langsamer. Sägen an der Seite liegen flach. Wände schützen nur ihr Viertel | Seitenwaffen helfen auch nach vorn, der Platz bleibt trotzdem wichtig |
 | TP nur am Rumpf | Jedes Teil hat eigene TP. Technik und Schilde reißen ab, Waffen bleiben dran und laden beschädigt halb so schnell | Niederlagen lassen sich an einem Teil festmachen, und niemand steht ohne Waffe da |
 | Fusion per Hand | Gleiche Teile verschmelzen immer von selbst, wo sie auch liegen | Kein Suchen, kein vergessenes Paar |
 | kein Wetter | Ab Runde 2 oft Wetter für alle Kämpfe der Runde: stärkt und schwächt bestimmte Teile | Grund, die Bank zu nutzen und umzubauen, statt eine Waffe hochzuziehen |
@@ -23,19 +24,20 @@ Unverändert: vier Teilnehmer, zehn Leben, Rotation mit Kopien, Lebensabzug nach
 
 ## Messwerte
 
-48 KI-Turniere mit je vier zufälligen Profilen (`npm run balance`), Stand 1.1:
+48 KI-Turniere mit je vier zufälligen Profilen (`npm run balance`), Stand 1.2:
 
-- Rund 10 Runden pro Partie, 15 Sekunden pro Kampf. 80 % der Kämpfe liegen zwischen 8 und 24 Sekunden.
-- Siegquote der Bots mit einem bestimmten Teil: 41 % (Puffer) bis 58 % (Trafo).
-- Durchschnittlicher Platz je Profil 2,0 (Amboss) bis 2,9 (Rost), der Rest um 2,5.
-- Passt ein Bot besser zum Wetter als der andere, gewinnt er bei Regen in 69 % der Kämpfe, bei Magnetkran 61 %, Nebel 60 %, Hitze 58 %. Bei Glatteis (50 %) und Springflut (47 %) ist noch kein Vorteil messbar. `npx vite-node tools/wetter.ts` misst das je Teil.
+- Rund 10 Runden pro Partie, 12 Sekunden pro Kampf. 80 % der Kämpfe liegen zwischen 7 und 18 Sekunden.
+- Siegquote der Bots mit einem bestimmten Teil: 39 % (Kugelfisch) bis 58 % (Eiskanone, Luftkissen).
+- Durchschnittlicher Platz je Profil 2,1 (Amboss) bis 2,9 (Rost).
+- Passt ein Bot besser zum Wetter als der andere, gewinnt er je nach Wetter in 53 % (Springflut) bis 73 % (Regen) der Kämpfe. `npx vite-node tools/wetter.ts` misst das je Teil.
+- Ausrichtung (`npx vite-node tools/ausrichtung.ts`, 8 Bauten mit 5 Fahrwerken): Ist der Gegner nah genug, liegt er in über 99 % der Zeit im Bereich der Nahkampfwaffe, vorher 83 %, im schlechtesten Fall 41 %. Bis zum ersten Einsatz dauert es im Schnitt 5 statt 7 Sekunden.
 
 ## Offen
 
 - Versteht man nach einer Niederlage, welches Teil man umsetzen will?
 - Ist „Normal“ für Menschen zu leicht oder zu schwer? KI gegen KI sagt darüber nichts.
-- Puffer und Slicks sind eher schwach, Rost verliert öfter als die anderen.
+- Kugelfisch und Mörser sind eher schwach, Rost verliert öfter als die anderen.
 - Sorgen Wetter und Umschmieden wirklich dafür, dass man öfter umbaut?
-- Glatteis und Springflut wirken bisher kaum.
+- Springflut wirkt bisher kaum.
 - Auf echten Handys ist noch nicht gemessen, wie flüssig es läuft und wie warm das Gerät wird.
 - Mehrspieler ist nicht begonnen. Die Simulation ist dafür schon von der Darstellung getrennt.
