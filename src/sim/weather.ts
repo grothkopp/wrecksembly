@@ -15,7 +15,7 @@ export const weatherName = (w: Weather): string => ({
 })[w];
 export const weatherText = (w: Weather): string => ({
   klar: L('Nichts Besonderes.', 'Nothing special.'),
-  regen: L('Feuer macht nur halben Schaden, Laser und Blitze 35 % mehr.', 'Fire deals half damage, lasers and lightning 35% more.'),
+  regen: L('Feuer macht nur halben Schaden, Laser und Blitze 25 % mehr.', 'Fire deals half damage, lasers and lightning 25% more.'),
   hitze: L('Feuer, Mörser und Raketen machen 35 % mehr Schaden, Laser und Blitze 25 % weniger.', 'Fire, mortars and rockets deal 35% more damage, lasers and lightning 25% less.'),
   nebel: L('Keine Waffe reicht weiter als vier Felder. Flammer und Ramme machen 35 % mehr Schaden.', 'No weapon reaches further than four tiles. Burner and ram deal 35% more damage.'),
   eis: L('Räder und Ketten rutschen, Beine und Luftkissen nicht. Eiskanone und Ramme machen 35 % mehr Schaden.', 'Wheels and tracks slip, legs and hovercraft do not. Ice cannon and ram deal 35% more damage.'),
@@ -26,7 +26,7 @@ export const weatherText = (w: Weather): string => ({
 /** Schadensfaktor je Waffenart. Einzige Quelle für Kampf, Pfeile und KI. */
 const MUL: Record<Weather, Record<string, number>> = {
   klar: {},
-  regen: { flame: 0.5, laser: 1.35, tesla: 1.35, rail: 1.35 },
+  regen: { flame: 0.5, laser: 1.25, tesla: 1.25, rail: 1.25 },
   hitze: { flame: 1.35, mortar: 1.35, rocket: 1.35, laser: 0.75, tesla: 0.75, rail: 0.75 },
   nebel: { flame: 1.35, hammer: 1.35 },
   eis: { frost: 1.35, hammer: 1.35 },

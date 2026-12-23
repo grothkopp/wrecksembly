@@ -1,4 +1,4 @@
-# Stand 1.2 und Abweichungen vom Konzept
+# Stand 1.3 und Abweichungen vom Konzept
 
 ## Was anders ist
 
@@ -11,7 +11,7 @@
 | TP nur am Rumpf | Jedes Teil hat eigene TP. Technik und Schilde reißen ab, Waffen bleiben dran und laden beschädigt halb so schnell | Niederlagen lassen sich an einem Teil festmachen, und niemand steht ohne Waffe da |
 | Fusion per Hand | Gleiche Teile verschmelzen immer von selbst, wo sie auch liegen | Kein Suchen, kein vergessenes Paar |
 | kein Wetter | Ab Runde 2 oft Wetter für alle Kämpfe der Runde: stärkt und schwächt bestimmte Teile | Grund, die Bank zu nutzen und umzubauen, statt eine Waffe hochzuziehen |
-| Teile wechseln nur über den Shop | Umschmieden: einmal pro Runde ein Teil gegen ein anderes mit gleich vielen Sternen | Wechsel der Richtung kostet nicht mehr alle Sterne |
+| Teile wechseln nur über den Shop | Umschmieden: einmal pro Runde ein Teil gegen ein anderes mit gleich vielen Sternen. Wertvollere Teile kosten Aufpreis, sofort verschmelzende werden nicht angeboten | Wechsel der Richtung kostet nicht mehr alle Sterne |
 | Drei Angebote | Vier Angebote, drei Preisstufen, Ware festhalten, Ausbau wird jede Runde billiger | Mehr echte Entscheidungen pro Runde |
 | 4 Muttern, dann 6 | 5, steigend bis 10, unbegrenzt sparen, +1 nach Niederlage | Mehr Plätze brauchen mehr Teile |
 | keine dauerhaften Boni in der Partie | Fracht in Runde 2, 5, 8, 11: eine von drei Verbesserungen | Jede Partie bekommt eine eigene Richtung |
@@ -24,20 +24,30 @@ Unverändert: vier Teilnehmer, zehn Leben, Rotation mit Kopien, Lebensabzug nach
 
 ## Messwerte
 
-48 KI-Turniere mit je vier zufälligen Profilen (`npm run balance`), Stand 1.2:
+48 KI-Turniere mit je vier zufälligen Profilen (`npm run balance`), Stand 1.3:
 
-- Rund 10 Runden pro Partie, 12 Sekunden pro Kampf. 80 % der Kämpfe liegen zwischen 7 und 18 Sekunden.
-- Siegquote der Bots mit einem bestimmten Teil: 39 % (Kugelfisch) bis 58 % (Eiskanone, Luftkissen).
-- Durchschnittlicher Platz je Profil 2,1 (Amboss) bis 2,9 (Rost).
-- Passt ein Bot besser zum Wetter als der andere, gewinnt er je nach Wetter in 53 % (Springflut) bis 73 % (Regen) der Kämpfe. `npx vite-node tools/wetter.ts` misst das je Teil.
+- Rund 10 Runden pro Partie, 12 Sekunden pro Kampf. 80 % der Kämpfe liegen zwischen 7 und 19 Sekunden.
+- Siegquote der Bots mit einem bestimmten Teil: 37 % (Mörser) bis 59 % (Eiskanone).
+- Durchschnittlicher Platz je Profil 2,0 (Amboss) bis 2,8 (Krabbe, Rost).
+- Passt ein Bot besser zum Wetter als der andere, gewinnt er je nach Wetter in 52 % (Glatteis) bis 65 % (Nebel) der Kämpfe. `npx vite-node tools/wetter.ts` misst das je Teil.
 - Ausrichtung (`npx vite-node tools/ausrichtung.ts`, 8 Bauten mit 5 Fahrwerken): Ist der Gegner nah genug, liegt er in über 99 % der Zeit im Bereich der Nahkampfwaffe, vorher 83 %, im schlechtesten Fall 41 %. Bis zum ersten Einsatz dauert es im Schnitt 5 statt 7 Sekunden.
+
+### Unfaire Vorteile (Stand 1.3)
+
+`npx vite-node tools/vorteil.ts` lässt einen Piloten jedes Umschmiede-Angebot vorab im Probekampf testen.
+
+- Vorher gewann er damit 50 bis 56 % der Partien, ohne Umschmieden 23 bis 26 %. Größter Trick: ein Teil in das Gegenstück eines anderen verwandeln, das dann sofort verschmilzt. Solche Angebote gibt es nicht mehr. Jetzt sind es 45 % gegen 30 %, und das mit einem Probekampf je Angebot, den Menschen nicht haben.
+- Wer jede Runde blind auf das Wetter umschmiedet, gewinnt nur 8 % der Partien (120 Partien). Die naheliegende Masche lohnt sich also nicht.
+- Umschmieden und verkaufen brachte bei ★★★★ eine Mutter Gewinn, jetzt immer Verlust.
+- Vier passende Waffen gewinnen bei ihrem Wetter öfter als bei klarem Himmel, meist um 10 bis 20 Punkte. Weil das Wetter erst zu Beginn der Runde feststeht, kann man es nicht vorausplanen.
+- Beste Vierer je Baureihe gegen vier zufällige Waffen: Werft, Umspannwerk und Fischerei 96 bis 97 %, Raffinerie 47 %. Raffinerie brennt jetzt heißer und liegt bei 60 %.
 
 ## Offen
 
 - Versteht man nach einer Niederlage, welches Teil man umsetzen will?
 - Ist „Normal“ für Menschen zu leicht oder zu schwer? KI gegen KI sagt darüber nichts.
-- Kugelfisch und Mörser sind eher schwach, Rost verliert öfter als die anderen.
+- Die Baureihe Raffinerie ist noch die schwächste, bei den Teilen der Mörser.
 - Sorgen Wetter und Umschmieden wirklich dafür, dass man öfter umbaut?
-- Springflut wirkt bisher kaum.
+- Bei Glatteis bringt Anpassung in den Turnieren kaum einen Vorteil.
 - Auf echten Handys ist noch nicht gemessen, wie flüssig es läuft und wie warm das Gerät wird.
 - Mehrspieler ist nicht begonnen. Die Simulation ist dafür schon von der Darstellung getrennt.

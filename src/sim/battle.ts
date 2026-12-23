@@ -539,7 +539,7 @@ export class Battle {
   // ---------- Teile ----------
 
   private haste(b: BotState, p: PartState): number {
-    let h = 1 + [0, 0.15, 0.35][b.fam.umspannwerk];
+    let h = 1 + [0, 0.15, 0.25][b.fam.umspannwerk];
     for (const q of b.parts) if (q.def.kind === 'trafo' && !q.broken && q !== p) h += (q.def.power ?? 0) * POWER_MULT[q.star];
     if (p.worn) h *= WORN_RATE;
     if (b.mods.has('zorn') && b.hp < b.maxHp * 0.45) h += 0.5;
@@ -878,7 +878,7 @@ export class Battle {
       if (by.mods.has('klette') && d < 2.5) dmg *= 1.25;
       if (by.mods.has('fernrohr') && d > 4) dmg *= 1.1;
       if (by.fam.fischerei && (b.slow > 0 || b.net > 0)) dmg *= [1, 1.3, 1.7][by.fam.fischerei];
-      if (by.fam.raffinerie && kind !== 'reflect') this.ignite(b, 1.6, [0, 2.5, 7.5][by.fam.raffinerie] * damageMul(this.weather, 'flame'));
+      if (by.fam.raffinerie && kind !== 'reflect') this.ignite(b, 1.6, [0, 4, 12][by.fam.raffinerie] * damageMul(this.weather, 'flame'));
     }
     if (dmg >= 1) b.hits++;
     if (b.mods.has('schraeg') && dmg >= 1 && b.hits % 4 === 0) { this.events.push({ t: 'hit', side: b.side, x: b.x, y: b.y, dmg: 0, part: null, kind: 'bounce', blocked: true }); return; }

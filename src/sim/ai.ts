@@ -90,8 +90,8 @@ export function aiTurn(m: Match, p: Pilot) {
   if (!easy) {
     const worth = (q: PartInst) => strength(prof, q) * (1 + 0.3 * weatherEffect(m.weather, PARTS[q.id]));
     for (const l of allLocs(p)) {
-      const q = getPart(p, l); if (!q || q.star < 2 || p.forged || p.nuts < forgeCost(q)) continue;
-      const best = forgeOffers(m, p, l).map((id) => ({ ...q, id })).sort((a, b) => worth(b) - worth(a))[0];
+      const q = getPart(p, l); if (!q || q.star < 2 || p.forged) continue;
+      const best = forgeOffers(m, p, l).filter((id) => p.nuts >= forgeCost(q, id)).map((id) => ({ ...q, id })).sort((a, b) => worth(b) - worth(a))[0];
       if (best && worth(best) > worth(q) * 1.45) forge(m, p, l, best.id);
     }
   }
