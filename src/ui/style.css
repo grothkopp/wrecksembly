@@ -199,3 +199,20 @@ u.wx.up { border-bottom: 13px solid var(--ok); border-top: 0; } u.wx.dn { border
 @media (max-width: 400px) { .duel img { width: 46px; height: 46px; } .duel > span { padding: 0 4px; } .versus { font-size: 14px; } }
 #toast { width: max-content; }
 .foe-mark { position: absolute; transform: translate(-50%, -50%); background: var(--foe); color: #220803; font: 900 14px/1 var(--dp); text-transform: uppercase; padding: 2px 5px 3px; pointer-events: none; }
+
+/* Ton: Schalter und Regler wie am Mischpult */
+.sound { background: var(--ink); padding: 0 12px 6px; margin-bottom: 8px; }
+.ton { width: 100%; height: 50px; display: flex; align-items: center; gap: 10px; text-align: left; } .ton b { flex: 1; font: 900 24px/1 var(--dp); text-transform: uppercase; }
+.ton i { font: 900 20px/1 var(--dp); text-transform: uppercase; background: var(--ok); color: #101a08; padding: 6px 12px 7px; min-width: 60px; text-align: center; } .sound.off .ton i { background: var(--asphalt2); color: var(--dim); }
+.ton svg, .spk svg { width: 26px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; } svg .f { fill: currentColor; stroke: none; }
+.vol { display: grid; grid-template-columns: 72px 1fr 34px; align-items: center; gap: 10px; height: 46px; font-size: 18px; } .vol output { text-align: right; font: 900 20px/1 var(--dp); color: var(--kipp); }
+.sound.off .vol { opacity: .45; }
+.vol input { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; margin: 0; background: none; cursor: pointer; touch-action: none !important; }
+.vol input::-webkit-slider-runnable-track { height: 12px; background: linear-gradient(90deg, var(--kipp) var(--v), var(--asphalt2) var(--v)); }
+.vol input::-moz-range-track { height: 12px; background: linear-gradient(90deg, var(--kipp) var(--v), var(--asphalt2) var(--v)); }
+.vol input::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 34px; margin-top: -11px; background: var(--chalk); border: 0; border-left: 10px solid var(--chalk); border-right: 10px solid var(--chalk); background-clip: padding-box; background: var(--ink); }
+.vol input::-moz-range-thumb { width: 4px; height: 34px; border: 0 solid var(--chalk); border-width: 0 10px; border-radius: 0; background: var(--ink); }
+.vol input:focus-visible { outline: 3px solid var(--own); outline-offset: -4px; }
+.spk { display: grid; place-items: center; }
+#ui > .spk { position: absolute; right: 10px; top: calc(62px + var(--stp)); background: var(--ink); width: 48px; height: 44px; }
+.ctrl .spk { min-width: 50px; padding: 0; }

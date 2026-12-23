@@ -1,4 +1,4 @@
-# Stand 1.2 und Abweichungen vom Konzept
+# Stand 1.3 und Abweichungen vom Konzept
 
 ## Was anders ist
 
@@ -32,8 +32,20 @@ Unverändert: vier Teilnehmer, zehn Leben, Rotation mit Kopien, Lebensabzug nach
 - Passt ein Bot besser zum Wetter als der andere, gewinnt er je nach Wetter in 53 % (Springflut) bis 73 % (Regen) der Kämpfe. `npx vite-node tools/wetter.ts` misst das je Teil.
 - Ausrichtung (`npx vite-node tools/ausrichtung.ts`, 8 Bauten mit 5 Fahrwerken): Ist der Gegner nah genug, liegt er in über 99 % der Zeit im Bereich der Nahkampfwaffe, vorher 83 %, im schlechtesten Fall 41 %. Bis zum ersten Einsatz dauert es im Schnitt 5 statt 7 Sekunden.
 
+## Ton
+
+Alles entsteht im Browser, es gibt keine Audiodateien und damit keine Lizenzfragen.
+
+- `sounds.ts` beschreibt jeden Klang als Rezept, `dsp.ts` rechnet ihn in Zahlen um, ein Worker bereitet beim Start alle vor.
+- Jede Waffe klingt eigen, mehr Sterne klingen tiefer und voller. Geräusche kommen von der Seite, auf der sie passieren.
+- Fahrwerke, Säge, Hafen und Wetter laufen als Dauerklänge. Jeder Pilot funkt in eigener Stimmlage.
+- `music.ts` enthält Noten in e-Moll: Dub in der Werkstatt, dieselbe Tonart schneller im Kampf. Tonart und Einstieg wechseln je Runde. Schichten kommen dazu, wenn ein Rumpf unter 60 % oder 25 % fällt oder die Flut kommt.
+- Regler für Gesamt, Effekte und Musik samt Schalter: im Menü, auf der Startseite und im Kampf (hält ihn an). Gespeichert in `wr-sound-1`.
+- Der Schalter „Ton aus“ stellt auch die Vibration ab.
+
 ## Offen
 
+- Der Ton ist nur gemessen, nicht mit Ohren abgemischt: Passen die Lautstärken zueinander, vor allem auf Handylautsprechern?
 - Versteht man nach einer Niederlage, welches Teil man umsetzen will?
 - Ist „Normal“ für Menschen zu leicht oder zu schwer? KI gegen KI sagt darüber nichts.
 - Kugelfisch und Mörser sind eher schwach, Rost verliert öfter als die anderen.
