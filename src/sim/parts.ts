@@ -37,7 +37,7 @@ export const POWER_MULT = [0, 1, 1.25, 1.5, 1.8];
 export const FAMILIES: Record<Family, { name: string; code: string; two: string; four: string }> = {
   werft: { name: 'Werft', code: 'WRF', two: 'Teile halten 40 % mehr aus', four: 'Teile halten doppelt so viel aus, Rumpf nimmt 15 % weniger Schaden' },
   raffinerie: { name: 'Raffinerie', code: 'RAF', two: 'Waffentreffer setzen in Brand', four: 'Brand ist dreimal so heiß' },
-  umspannwerk: { name: 'Umspannwerk', code: 'UMS', two: 'Alles lädt 15 % schneller', four: 'Alles lädt 35 % schneller' },
+  umspannwerk: { name: 'Umspannwerk', code: 'UMS', two: 'Alles lädt 15 % schneller', four: 'Alles lädt 25 % schneller' },
   fischerei: { name: 'Fischerei', code: 'FIS', two: '+30 % Schaden gegen Gebremste', four: '+70 % Schaden gegen Gebremste' },
 };
 export const FAMILY_IDS = Object.keys(FAMILIES) as Family[];
