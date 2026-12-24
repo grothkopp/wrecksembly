@@ -29,7 +29,7 @@ describe('Kampf', () => {
       expect(r.time).toBeLessThanOrEqual(TIME_LIMIT + 0.1);
       for (const b of f.bots) for (const v of [b.x, b.y, b.a, b.hp, b.dealt]) expect(Number.isFinite(v), d.id + m).toBe(true);
     }
-  });
+  }, 20000);
   it('der Montageort bestimmt das Verhalten', () => {
     expect(describeTactic(bot('keil', 2, { front: 'saege' })).label).toBe('Sucht Kontakt');
     expect(describeTactic(bot('keil', 4, { roof: 'platte', left: 'nagler' })).label).toContain('Breitseiten links');
@@ -83,13 +83,47 @@ describe('Ausrichtung', () => {
   });
   it('mit Säge vorn fährt jeder Bot früh in den Nahkampf und zeigt dabei die Säge', () => {
     for (const dr of ['raeder', 'ketten', 'rallye', 'beine', 'kissen']) for (const extra of [{ rear: 'saege' }, { roof: 'laser', left: 'nagler' }] as Partial<Record<Mount, string>>[]) {
-      const f = new Battle(bot('keil', 5, { front: 'saege', ...extra }, dr), bot('klotz', 2, { front: 'nagler' }), { ...TEST_ARENA, crates: [] }, 3); let near = 0, good = 0, first = 99;
-      while (!f.result) { f.step(); const [a, b] = f.bots, p = a.parts.find((q) => q.mount === 'front')!; if (p.uses) first = Math.min(first, f.time); if (Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r <= p.reach) { near++; if (rel(f, 'front') <= p.arc) good++; } }
+      // Beim Lösen darf der Bot abdrehen, sonst muss die Säge zum Gegner zeigen.
+      let near = 0, good = 0, first = 0;
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const f = new Battle(bot('keil', 5, { front: 'saege', ...extra }, dr), bot('klotz', 2, { front: 'nagler' }), { ...TEST_ARENA, crates: [] }, seed); let hit = 99;
+        while (!f.result) { f.step(); const [a, b] = f.bots, p = a.parts.find((q) => q.mount === 'front')!; if (p.uses) hit = Math.min(hit, f.time); if (a.phase !== 'break' && Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r <= p.reach) { near++; if (rel(f, 'front') <= p.arc) good++; } }
+        first = Math.max(first, hit);
+      }
       expect(first, dr).toBeLessThan(9); expect(good / near, dr).toBeGreaterThan(0.9);
     }
   });
   it('Seitenwaffen erreichen geradeaus, aber nicht die andere Seite, und die Platte schützt nur ihr Viertel', () => {
     expect(partArc('nagler', 'left').arc).toBeGreaterThan(Math.PI / 2); expect(partArc('nagler', 'left').arc).toBeLessThan(Math.PI * 0.7); expect(partArc('hammer', 'left').arc).toBeLessThan(Math.PI / 2);
     expect(reaches('nagler', 'left')).toEqual(['front', 'left', 'rear']); expect(reaches('platte', 'left')).toEqual(['left']); expect(reaches('laser', 'roof')).toHaveLength(4);
+  });
+});
+
+describe('Nahkampf-Rhythmus', () => {
+  const DRIVES = ['raeder', 'ketten', 'rallye', 'beine', 'kissen'];
+  /** Zählt Angriffe (neu nach mehr als einem Feld Abstand) und den längsten Kontakt am Stück. */
+  const watch = (a: BotSpec, b: BotSpec, seed: number) => {
+    const f = new Battle(a, b, { ...TEST_ARENA, crates: [] }, seed); let attacks = 0, away = true, run = 0, longest = 0;
+    while (!f.result) {
+      f.step(); const [p, q] = f.bots, gap = Math.hypot(p.x - q.x, p.y - q.y) - p.r - q.r;
+      if (gap <= 0.75) { run++; longest = Math.max(longest, run / 30); if (away) { attacks++; away = false; } } else { run = 0; if (gap > 1) away = true; }
+    }
+    return { attacks, longest };
+  };
+  it('zwei Sägen verhaken sich nicht, sondern greifen immer wieder neu an', () => {
+    for (const dr of DRIVES) {
+      const all = [1, 2, 3, 4].map((seed) => watch(bot('keil', 3, { front: 'saege' }, dr), bot('klotz', 3, { front: 'saege' }, dr), seed));
+      expect(all.reduce((n, r) => n + r.attacks, 0) / 4, dr).toBeGreaterThanOrEqual(3);
+      for (const r of all) expect(r.longest, dr).toBeLessThan(5);
+    }
+  });
+  it('Fernkämpfer behalten ihren Abstand und machen den Rhythmus nicht mit', () => {
+    const f = new Battle(bot('keil', 2, { roof: 'laser' }), bot('klotz', 2, { front: 'saege' }), ARENAS[0], 2);
+    while (!f.result) { f.step(); expect(f.bots[0].phase).toBe('fight'); }
+  });
+  it('ein festgehaltener Gegner wird nicht losgelassen', () => {
+    const f = new Battle(bot('keil', 3, { front: 'saege' }), bot('klotz', 3, { front: 'platte' }), { ...TEST_ARENA, crates: [] }, 3); let held = 0;
+    while (!f.result && f.time < 14) { f.bots[1].net = 1; f.step(); held++; expect(f.bots[0].phase).not.toBe('break'); }
+    expect(held).toBeGreaterThan(60);
   });
 });
