@@ -4,7 +4,7 @@ Baue aus wenigen Teilen einen Kampfroboter, probiere ihn in der Werkstatt aus un
 
 **Spielen:** [grothkopp.github.io/wrecksembly](https://grothkopp.github.io/wrecksembly/) · am besten auf dem Handy im Hochformat, über „Zum Home-Bildschirm“ auch im Vollbild und offline.
 
-**Stand 1.5.** Nahkämpfer stoßen zu, lösen sich und greifen neu an. Mit Musik und Soundeffekten, regelbar im Menü. Deutsch und Englisch, umschaltbar im Menü. Eine ganze Partie gegen drei KI-Piloten, 24 Teile, vier Rümpfe, sechs Gegner, drei Arenen. Läuft vollständig im Browser, ohne Konto und ohne Server.
+**Stand 1.5.1.** Nahkämpfer stoßen zu, lösen sich und greifen ohne Pause aus neuem Winkel an. Mit Musik und Soundeffekten, regelbar im Menü. Deutsch und Englisch, umschaltbar im Menü. Eine ganze Partie gegen drei KI-Piloten, 24 Teile, vier Rümpfe, sechs Gegner, drei Arenen. Läuft vollständig im Browser, ohne Konto und ohne Server.
 
 ## So spielt es sich
 

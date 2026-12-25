@@ -1,4 +1,4 @@
-# Stand 1.5 und Abweichungen vom Konzept
+# Stand 1.5.1 und Abweichungen vom Konzept
 
 ## Was anders ist
 
@@ -32,26 +32,28 @@ Unverändert: vier Teilnehmer, zehn Leben, Rotation mit Kopien, Lebensabzug nach
 - Passt ein Bot besser zum Wetter als der andere, gewinnt er je nach Wetter in 52 % (Glatteis) bis 65 % (Nebel) der Kämpfe. `npx vite-node tools/wetter.ts` misst das je Teil.
 - Ausrichtung (`npx vite-node tools/ausrichtung.ts`, 8 Bauten mit 5 Fahrwerken): Ist der Gegner nah genug, liegt er in über 99 % der Zeit im Bereich der Nahkampfwaffe, vorher 83 %, im schlechtesten Fall 41 %. Bis zum ersten Einsatz dauert es im Schnitt 5 statt 7 Sekunden.
 
-### Nahkampf (Stand 1.5)
+### Nahkampf (Stand 1.5.1)
 
 Vorher fuhren zwei Sägen ineinander und blieben dort bis zum Ende. Jetzt hat jeder Bot, den Säge oder Ramme führt, einen Rhythmus:
 
 1. **Zustoßen.** Gegen Nahkämpfer 0,9 bis 1,6 Sekunden, gegen Schützen 2,6 bis 3,3. Die Ramme löst sich gleich nach dem Schlag.
-2. **Lösen.** Der Bot stößt sich ab und fährt zu einem freien Platz vor einer schwachen Seite des Gegners, ohne Kisten, Rand oder Flut zu treffen. Ein anderer Nahkämpfer löst sich in 65 % der Fälle mit, sonst setzt er nach.
-3. **Anlauf.** Erst zielen, dann 45 % schneller los. Trifft er, schlagen Säge und Ramme eine Sekunde lang 2,1-mal so hart zu.
+2. **Lösen.** Der Bot stößt sich ab und fährt höchstens 1,2 Sekunden zu einem freien Platz, etwa 45° versetzt und möglichst vor einer schwachen Seite. Hat er vorher einen neuen Winkel und die Waffe am Gegner, greift er sofort an. Ein anderer Nahkämpfer löst sich in 65 % der Fälle mit, sonst setzt er nach.
+3. **Anlauf.** Waffe auf den Gegner, volle Kraft, 45 % schneller. Trifft er, schlagen Säge und Ramme eine Sekunde lang 1,7-mal so hart zu.
 
-Wer im Netz hängt, betäubt oder unter 10 % Rumpf ist, wird nicht losgelassen. Die Säge macht außerdem 6 statt 5,4 Schaden, weil sie seltener Kontakt hat.
+Ohne Kontakt bleibt ein Nahkämpfer immer in Fahrt und lenkt im Rollen. Steht er dicht am Gegner und die Waffe zeigt länger als 0,3 Sekunden vorbei, erkennt er die schlechte Stellung und setzt neu an. Räder und Ketten drehen dabei im Zurücksetzen ein. Wer im Netz hängt, betäubt oder unter 10 % Rumpf ist, wird nicht losgelassen.
 
-`npx vite-node tools/nahkampf.ts`, Säge gegen Säge über fünf Fahrwerke, je 12 Kämpfe:
+Säge gegen Säge über fünf Fahrwerke (`npx vite-node tools/nahkampf.ts`, je 12 Kämpfe, Zeilen 5 und 6 eigene Messung mit je 10 Kämpfen):
 
-| | 1.4 | 1.5 |
-|---|---|---|
-| Angriffe pro Kampf | 1,4 | 5,3 |
-| Längster Kontakt am Stück | 8,5 s | 1,6 s |
-| Zeit im Kontakt | 72 % | 37 % |
-| Kampfdauer | 16,3 s | 18,1 s |
+| | 1.4 | 1.5 | 1.5.1 |
+|---|---|---|---|
+| Angriffe pro Kampf | 1,4 | 5,3 | 6,7 |
+| Längster Kontakt am Stück | 8,5 s | 1,6 s | 1,7 s |
+| Zeit im Kontakt | 72 % | 37 % | 50 % |
+| Kampfdauer | 16,3 s | 18,1 s | 16,5 s |
+| Vom Lösen bis zum nächsten Treffer | | 2,4 s | 1,4 s |
+| Langsam unterwegs, wenn ohne Kontakt | | 26 % | 7 % |
 
-In 72 KI-Turnieren je Fassung liegt die Siegquote mit Säge bei 48 statt 50 %, mit Ramme bei 47 statt 50 %, mit Nitrotank bei 39 statt 45 %. Kämpfe dauern im Schnitt 13,2 statt 12,6 Sekunden.
+In 72 KI-Turnieren gewinnen Bots mit Säge 50 %, mit Ramme 48 %, mit Nitrotank 40 % (in 1.4: 50, 50 und 45 %). Kämpfe dauern im Schnitt 12,4 Sekunden.
 
 ### Unfaire Vorteile (Stand 1.3)
 
