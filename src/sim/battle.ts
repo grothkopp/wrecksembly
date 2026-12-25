@@ -57,8 +57,12 @@ export interface BotState {
   phase: 'fight' | 'break' | 'charge'; phaseT: number;
   /** Zeit am Gegner seit dem letzten Angriff und ab wann sich der Bot löst. */
   contact: number; patience: number;
-  /** Ziel beim Lösen. */
-  goX: number; goY: number;
+  /** Ziel beim Lösen und die Richtung vom Gegner aus, in der es begann. */
+  goX: number; goY: number; from: number;
+  /** Nahkämpfer ohne Kontakt: Stehenbleiben ist verboten. */
+  hunt: boolean;
+  /** Wie lange die Waffe schon am Gegner vorbeizeigt, obwohl er nah ist. */
+  askew: number;
   /** Restzeit, in der die Nahkampfwaffe nach einem Anlauf härter trifft. */
   bite: number;
   ctl: { t: number; s: number; mx: number; my: number };
@@ -205,7 +209,7 @@ function makeBot(spec: BotSpec, side: 0 | 1, lane: number, weather: Weather = 'k
     parts, net: 0, slow: 0, slowAmt: 0, burn: 0, burnDps: 0, stun: 0, shield: 0, shieldMax: 0, dash: 0,
     fam, mods, hits: 0, spareUsed: false, dodgeCd: 0.5,
     wantD: 4, wantPhi: 0, replan: 0, ctl: { t: 0, s: 0, mx: 0, my: 0 },
-    phase: 'fight', phaseT: 0, contact: 0, patience: 1.2, goX: 0, goY: 0, bite: 0,
+    phase: 'fight', phaseT: 0, contact: 0, patience: 1.2, goX: 0, goY: 0, from: 0, hunt: false, askew: 0, bite: 0,
     wet: false, dead: false, dealt: 0, ramCd: 0, stuck: 0,
   };
 }
@@ -256,7 +260,7 @@ const MELEE_REACH = 1.3;
 /** Tempo beim Lösen und im Anlauf. */
 const BREAK_SPEED = 1.25, CHARGE_SPEED = 1.45;
 /** Wer mit Anlauf trifft, schlägt so lange härter zu. Gleicht die Zeit ohne Kontakt aus. */
-const BITE_TIME = 1, BITE_MUL = 2.1;
+const BITE_TIME = 1, BITE_MUL = 1.7;
 
 function planPose(me: BotState, foe: BotState | null, brave: number): { d: number; phi: number } {
   const lead = leader(me);
@@ -374,16 +378,23 @@ export class Battle {
   private rhythm(me: BotState, foe: BotState) {
     if (me.dead || foe.dead || (this.opts.dummy && me.side === 1)) return;
     const lead = leader(me);
-    if (!lead || lead.reach >= MELEE_REACH) { me.phase = 'fight'; return; }
+    if (!lead || lead.reach >= MELEE_REACH) { me.phase = 'fight'; me.hunt = false; return; }
     const gap = Math.hypot(foe.x - me.x, foe.y - me.y) - me.r - foe.r;
-    const touching = gap <= lead.reach;
+    const touching = gap <= lead.reach, stuck = me.net > 0 || me.stun > 0;
+    me.hunt = !stuck && (!touching || me.phase === 'break');
     if (me.phase === 'break') {
       me.phaseT -= DT;
       const there = Math.hypot(me.goX - me.x, me.goY - me.y) < 0.6;
+      // Neuer Winkel gefunden und Waffe am Gegner: sofort wieder angreifen, nicht erst das Ziel abfahren.
+      const turned = Math.abs(wrap(Math.atan2(me.y - foe.y, me.x - foe.x) - me.from)) > 0.5;
+      const ready = gap > 1.1 && turned && this.aligned(me, 0.7);
       // Hängt der Gegner fest, lohnt sich kein Umweg mehr.
-      if (me.phaseT <= 0 || there || foe.net > 0.4 || foe.stun > 0.4) this.charge(me);
+      if (me.phaseT <= 0 || there || ready || foe.net > 0.4 || foe.stun > 0.4) this.charge(me);
       return;
     }
+    // Schlechte Stellung: Der Gegner ist nah, aber die Waffe zeigt vorbei. Nicht abwarten, neu ansetzen.
+    me.askew = !stuck && gap < 1.1 && !this.aligned(me, lead.arc) ? me.askew + DT : 0;
+    if (me.askew > 0.3) { me.askew = 0; if (this.disengage(me, foe)) return; }
     if (me.phase === 'charge') {
       me.phaseT -= DT;
       if (touching && this.aligned(me, lead.arc)) { me.phase = 'fight'; me.bite = BITE_TIME; me.contact = 0; me.patience = this.patience(foe); }
@@ -418,7 +429,7 @@ export class Battle {
     const now = Math.atan2(me.y - foe.y, me.x - foe.x);
     const [hw, hh] = this.safe(!this.opts.dummy && this.time > this.tideStart - 3 ? Math.min(MAX_RINGS, this.ring + 1) : this.ring);
     let best = -1e9;
-    for (let i = 0; i < 16; i++) for (const gap of [1.6, 2.4]) {
+    for (let i = 0; i < 16; i++) for (const gap of [1.5, 2.1]) {
       const a = now + (i * Math.PI) / 8, turn = Math.abs(wrap(a - now)), d = me.r + foe.r + gap;
       const x = foe.x + Math.cos(a) * d, y = foe.y + Math.sin(a) * d;
       if (Math.abs(x) + me.r > hw || Math.abs(y) + me.r > hh) continue;
@@ -427,11 +438,11 @@ export class Battle {
       const side = wrap(a - foe.a);
       for (const p of foe.parts) threat += partValue(p, 0.3, side);
       // Seitlich versetzt neu ansetzen, aber nicht quer durch den Gegner fahren.
-      const v = -threat * 0.08 - Math.abs(turn - 1.1) * 0.7 + gap * 0.2 + this.rng.next() * 0.5;
+      const v = -threat * 0.08 - Math.abs(turn - 0.8) * 0.9 - gap * 0.1 + this.rng.next() * 0.5;
       if (v > best) { best = v; me.goX = x; me.goY = y; }
     }
     if (best === -1e9) return false;
-    me.phase = 'break'; me.phaseT = 1.7; me.contact = 0; me.bite = 0; me.wantD = 2.4;
+    me.phase = 'break'; me.phaseT = 1.2; me.contact = 0; me.from = now; me.askew = 0; me.bite = 0; me.wantD = 2.4;
     // Der Abstoß trägt jedes Fahrwerk etwa gleich weit.
     me.ex += Math.cos(now) * me.drive.grip * 0.9; me.ey += Math.sin(now) * me.drive.grip * 0.9;
     this.shove(foe, now + Math.PI, 1.5);
@@ -468,7 +479,7 @@ export class Battle {
     // Beim Lösen bleibt die Waffe am Gegner, bis er außer Reichweite ist, erst dann wendet der Bot.
     // Räder und Ketten fahren erst einmal hin und drehen die Flanke auf den letzten Metern ein.
     const far = me.wantD < 1.3 && d > 0.9;
-    s -= Math.abs(wrap(phi - me.wantPhi)) * (loose ? (d < 1 ? 1.2 : 0.2) : far && !me.drive.omni && Math.abs(me.wantPhi) > 0.6 && Math.abs(me.wantPhi) < 2.4 ? 0.12 : me.wantD < 1.3 && d < 2.5 ? 1.2 : 0.55);
+    s -= Math.abs(wrap(phi - me.wantPhi)) * (loose ? (d < 1 ? 1.2 : 0.7) : far && !me.drive.omni && Math.abs(me.wantPhi) > 0.6 && Math.abs(me.wantPhi) < 2.4 ? 0.12 : me.wantD < 1.3 && d < 2.5 ? 1.2 : 0.55);
     // Ränder und fallende Platten.
     const ahead = !this.opts.dummy && this.time > this.tideStart - 2 ? Math.min(MAX_RINGS, 1 + Math.floor(Math.max(0, this.time + 1.4 - this.tideStart) / TIDE_STEP)) : this.ring;
     const [hw, hh] = this.safe(ahead);
@@ -512,6 +523,8 @@ export class Battle {
     let best = -1e9;
     const fvx = foe.net > 0 ? 0 : foe.vx, fvy = foe.net > 0 ? 0 : foe.vy;
     const cand = (t: number, s: number, mx: number, my: number) => {
+      // Ohne Kontakt bleibt ein Nahkämpfer in Fahrt: volle Kraft vor oder zurück, gelenkt wird im Rollen.
+      if (me.hunt && Math.abs(t) + Math.hypot(mx, my) < (me.phase === 'break' ? 0.9 : 0.3)) return;
       let x = me.x, y = me.y, a = me.a, sum = 0;
       for (let i = 1; i <= H; i++) {
         if (D.omni) { a += s * tr * h; x += mx * sp * h; y += my * sp * h; }
@@ -537,11 +550,33 @@ export class Battle {
     } else {
       for (const t of [-1, -0.4, 0, 0.4, 1]) for (const s of [-1, -0.5, 0, 0.5, 1]) cand(t, s, 0, 0);
     }
+    const run = this.lunge(me, foe); if (run) pick = run;
     // Festgefahren? Kurz zurücksetzen.
     const sped = Math.hypot(me.vx, me.vy);
     me.stuck = !D.omni && Math.abs(pick.t) > 0.5 && sped < 0.25 && me.net <= 0 ? me.stuck + 0.1 : Math.max(0, me.stuck - 0.05);
     if (me.stuck > 1.2) { pick = { t: -pick.t, s: this.rng.next() < 0.5 ? 1 : -1, mx: 0, my: 0 }; if (me.stuck > 1.8) me.stuck = 0; }
     me.ctl = pick;
+  }
+
+  /**
+   * Angriffsfahrt für Räder und Ketten mit Waffe vorn oder hinten: Waffe auf den Gegner, volle Kraft.
+   * Steht der Bot dicht und schief, setzt er zurück und dreht dabei ein, statt quer vorbeizurutschen.
+   */
+  private lunge(me: BotState, foe: BotState): BotState['ctl'] | null {
+    const lead = leader(me);
+    if (!me.hunt || me.phase === 'break' || me.drive.omni || !lead || lead.roof || lead.mount === 'left' || lead.mount === 'right') return null;
+    const dist = Math.hypot(foe.x - me.x, foe.y - me.y), gap = dist - me.r - foe.r;
+    if (gap > 3.5 || this.crateOnLine(me.x, me.y, foe.x, foe.y)) return null;
+    const ahead = foe.net > 0 ? 0 : Math.min(0.5, gap / 5);
+    const err = wrap(Math.atan2(foe.y + foe.vy * ahead - me.y, foe.x + foe.vx * ahead - me.x) - lead.base - me.a);
+    const [hw, hh] = this.safe(), toward = lead.mount === 'front' ? 1 : -1;
+    let t = toward;
+    if (Math.abs(err) > 0.8 && gap < 1.6) {
+      // Nur zurücksetzen, wo hinter dem Bot noch Platz ist.
+      const bx = me.x - Math.cos(me.a) * toward, by = me.y - Math.sin(me.a) * toward;
+      if (Math.abs(bx) + me.r < hw && Math.abs(by) + me.r < hh) t = -toward;
+    }
+    return { t, s: clamp(err * 2.5, -1, 1) * (t < 0 && me.driveId !== 'ketten' ? -1 : 1), mx: 0, my: 0 };
   }
 
   private move(b: BotState) {

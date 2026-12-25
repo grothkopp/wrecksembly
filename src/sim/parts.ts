@@ -45,7 +45,7 @@ export const FAMILY_IDS = Object.keys(FAMILIES) as Family[];
 const defs: PartDef[] = [
   // --- Werft ---
   { id: 'nagler', name: 'Nagler', kind: 'gun', fam: 'werft', tier: 1, cost: 2, hp: 24, dmg: 2.1, cd: 0.2, range: 4.6, speed: 15, arc: 50, blurb: 'Hämmert Nägel im Dauerfeuer.', tip: 'Ohne Nahkampfwaffe fährt der Bot damit seitlich Breitseiten.' },
-  { id: 'saege', name: 'Kreissäge', kind: 'saw', fam: 'werft', tier: 1, cost: 2, hp: 38, dmg: 6, cd: 0.25, range: 0.75, arc: 60, blurb: 'Frisst sich bei Kontakt durch alles.', tip: 'Schickt den Bot in den Nahkampf. An der Seite liegt das Blatt flach.' },
+  { id: 'saege', name: 'Kreissäge', kind: 'saw', fam: 'werft', tier: 1, cost: 2, hp: 38, dmg: 5.4, cd: 0.25, range: 0.75, arc: 60, blurb: 'Frisst sich bei Kontakt durch alles.', tip: 'Schickt den Bot in den Nahkampf. An der Seite liegt das Blatt flach.' },
   { id: 'platte', name: 'Spundwand', kind: 'plate', fam: 'werft', tier: 1, cost: 2, hp: 72, blurb: 'Fängt Treffer auf ihrer Seite komplett ab.', tip: 'Gehört auf die Seite, zu der in der Werkstatt der rote Pfeil zeigt.' },
   { id: 'ketten', name: 'Ketten', kind: 'drive', fam: 'werft', tier: 1, cost: 2, hp: 0, drive: { speed: 2.7, accel: 9, turn: 3.4, omni: false, push: 0.4, grip: 6 }, blurb: 'Drehen auf der Stelle, kaum wegzuschieben.', tip: 'Gut, wenn eine bestimmte Seite zum Gegner zeigen muss.' },
   { id: 'hammer', name: 'Ramme', kind: 'hammer', fam: 'werft', tier: 2, cost: 3, hp: 42, dmg: 21, cd: 1.7, range: 1.0, power: 7, arc: 60, blurb: 'Ein Schlag, der Gegner durchs Dock schleudert.', tip: 'Schlägt Gegner von den Seiten weg, die du schützen willst.' },

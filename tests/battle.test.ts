@@ -13,6 +13,8 @@ const bot = (chassis: string, level: number, mounts: Partial<Record<Mount, strin
 };
 const trace = (a: BotSpec, b: BotSpec, seed: number) => { const f = new Battle(a, b, ARENAS[0], seed); const log: string[] = []; while (!f.result) { f.events.length = 0; f.step(); for (const e of f.events) log.push(`${f.tick} ${JSON.stringify(e)}`); } return { f, log }; };
 
+const rel = (f: Battle, m: Mount) => { const [a, b] = f.bots, w = Math.atan2(b.y - a.y, b.x - a.x) - a.a - MOUNT_ANGLE[m]; return Math.abs(Math.atan2(Math.sin(w), Math.cos(w))); };
+
 describe('Kampf', () => {
   it('gleiche Eingabe ergibt das gleiche Protokoll', () => {
     const a = bot('keil', 3, { roof: 'laser', front: 'netz', rear: 'minen' }, 'rallye'), b = bot('klotz', 3, { front: 'saege', rear: 'nitro' }, 'ketten');
@@ -75,7 +77,6 @@ describe('Halten und Wetter', () => {
 });
 
 describe('Ausrichtung', () => {
-  const rel = (f: Battle, m: Mount) => { const [a, b] = f.bots, w = Math.atan2(b.y - a.y, b.x - a.x) - a.a - MOUNT_ANGLE[m]; return Math.abs(Math.atan2(Math.sin(w), Math.cos(w))); };
   it('die Waffe mit der kürzesten Reichweite führt', () => {
     expect(describeTactic(bot('keil', 5, { front: 'saege', roof: 'laser', left: 'nagler', rear: 'raketen' })).lead!.def.id).toBe('saege');
     expect(describeTactic(bot('keil', 5, { front: 'saege', rear: 'saege' })).lead!.mount).toBe('front');
@@ -115,6 +116,24 @@ describe('Nahkampf-Rhythmus', () => {
       const all = [1, 2, 3, 4].map((seed) => watch(bot('keil', 3, { front: 'saege' }, dr), bot('klotz', 3, { front: 'saege' }, dr), seed));
       expect(all.reduce((n, r) => n + r.attacks, 0) / 4, dr).toBeGreaterThanOrEqual(3);
       for (const r of all) expect(r.longest, dr).toBeLessThan(5);
+    }
+  });
+  it('zwischen zwei Angriffen steht kein Bot quer herum, und er kommt aus einem neuen Winkel', () => {
+    for (const dr of DRIVES) {
+      let turn = 0, n = 0;
+      for (const seed of [1, 2, 3, 4]) for (const foe of [{ front: 'saege' }, { roof: 'laser' }] as Partial<Record<Mount, string>>[]) {
+        const f = new Battle(bot('keil', 3, { front: 'saege' }, dr), bot('klotz', 3, foe), { ...TEST_ARENA, crates: [] }, seed); let idle = 0, from = 0, last = 'fight';
+        while (!f.result) {
+          f.step(); const [a, b] = f.bots, gap = Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r;
+          idle = gap > 0.75 && a.net <= 0 && a.stun <= 0 && Math.hypot(a.vx + a.ex, a.vy + a.ey) < 0.8 && rel(f, 'front') > 0.8 ? idle + 1 : 0;
+          expect(idle / 30, dr).toBeLessThan(0.4);
+          const at = Math.atan2(a.y - b.y, a.x - b.x);
+          if (a.phase === 'break' && last !== 'break') from = at;
+          if (a.phase === 'fight' && last === 'charge') { turn += Math.abs(Math.atan2(Math.sin(at - from), Math.cos(at - from))); n++; }
+          last = a.phase;
+        }
+      }
+      expect(turn / n, dr).toBeGreaterThan(0.35);
     }
   });
   it('Fernkämpfer behalten ihren Abstand und machen den Rhythmus nicht mit', () => {
