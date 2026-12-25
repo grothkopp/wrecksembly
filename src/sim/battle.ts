@@ -53,6 +53,14 @@ export interface BotState {
   mods: Set<string>;
   hits: number; spareUsed: boolean; dodgeCd: number;
   wantD: number; wantPhi: number; replan: number;
+  /** Rhythmus im Nahkampf: normal kämpfen, lösen und neu aufstellen, mit Anlauf angreifen. */
+  phase: 'fight' | 'break' | 'charge'; phaseT: number;
+  /** Zeit am Gegner seit dem letzten Angriff und ab wann sich der Bot löst. */
+  contact: number; patience: number;
+  /** Ziel beim Lösen. */
+  goX: number; goY: number;
+  /** Restzeit, in der die Nahkampfwaffe nach einem Anlauf härter trifft. */
+  bite: number;
   ctl: { t: number; s: number; mx: number; my: number };
   wet: boolean; dead: boolean;
   dealt: number; ramCd: number; stuck: number;
@@ -76,7 +84,7 @@ export type Ev =
   | { t: 'worn'; side: 0 | 1; mount: Mount; id: string }
   | { t: 'reattach'; side: 0 | 1; mount: Mount }
   | { t: 'boom'; x: number; y: number; r: number; kind: 'shell' | 'rocket' | 'mine' | 'barrel' }
-  | { t: 'status'; side: 0 | 1; kind: 'net' | 'slow' | 'stun' | 'shieldUp' | 'shieldDown' | 'dodge' | 'nitro' | 'spring' | 'heal'; dur: number }
+  | { t: 'status'; side: 0 | 1; kind: 'net' | 'slow' | 'stun' | 'shieldUp' | 'shieldDown' | 'dodge' | 'nitro' | 'spring' | 'heal' | 'retreat' | 'charge'; dur: number }
   | { t: 'crate'; id: number; x: number; y: number; kind: Crate['kind'] }
   | { t: 'mine'; id: number }
   | { t: 'ram'; x: number; y: number; force: number }
@@ -197,6 +205,7 @@ function makeBot(spec: BotSpec, side: 0 | 1, lane: number, weather: Weather = 'k
     parts, net: 0, slow: 0, slowAmt: 0, burn: 0, burnDps: 0, stun: 0, shield: 0, shieldMax: 0, dash: 0,
     fam, mods, hits: 0, spareUsed: false, dodgeCd: 0.5,
     wantD: 4, wantPhi: 0, replan: 0, ctl: { t: 0, s: 0, mx: 0, my: 0 },
+    phase: 'fight', phaseT: 0, contact: 0, patience: 1.2, goX: 0, goY: 0, bite: 0,
     wet: false, dead: false, dealt: 0, ramCd: 0, stuck: 0,
   };
 }
@@ -242,11 +251,18 @@ export function leader(b: BotState): PartState | null {
   return best;
 }
 
+/** Bis zu dieser Reichweite gilt die führende Waffe als Nahkampfwaffe. */
+const MELEE_REACH = 1.3;
+/** Tempo beim Lösen und im Anlauf. */
+const BREAK_SPEED = 1.25, CHARGE_SPEED = 1.45;
+/** Wer mit Anlauf trifft, schlägt so lange härter zu. Gleicht die Zeit ohne Kontakt aus. */
+const BITE_TIME = 1, BITE_MUL = 2.1;
+
 function planPose(me: BotState, foe: BotState | null, brave: number): { d: number; phi: number } {
   const lead = leader(me);
   const min = lead?.def.minRange ?? 0, maxD = lead ? Math.max(min + 0.2, lead.reach * 0.85) : 99;
   // Nahkampf will gerade aufsetzen, Schützen dürfen ihren Kernbereich ausnutzen.
-  const melee = !!lead && lead.reach < 1.3, slack = lead ? (melee ? (lead.core > 1.5 ? lead.core * 0.55 : Math.min(lead.core * 0.45, 0.6)) : lead.core * 0.6) : 9;
+  const melee = !!lead && lead.reach < MELEE_REACH, slack = lead ? (melee ? (lead.core > 1.5 ? lead.core * 0.55 : Math.min(lead.core * 0.45, 0.6)) : lead.core * 0.6) : 9;
   let best = -1e9, bd = 3, bp = 0;
   for (let i = 0; i < 18; i++) {
     const d = i < 3 ? 0.15 + i * 0.35 : 1.3 + (i - 3) * 0.5;
@@ -277,7 +293,7 @@ export function describeTactic(spec: BotSpec, weather: Weather = 'klar'): Tactic
   let label: string, detail: string; const n = Math.round(d);
   if (d < 1.3) {
     label = off > 2.3 ? L('Setzt rückwärts auf', 'Backs into you') : off > 0.9 ? L('Reibt sich seitlich an', 'Grinds side on') : L('Sucht Kontakt', 'Goes in close');
-    detail = L('Will auf Tuchfühlung', 'Wants to touch');
+    detail = L('Stößt zu, löst sich, greift neu an', 'Strikes, backs off, strikes again');
   } else if (off > 0.9 && off < 2.3) {
     label = phi < 0 ? L('Fährt Breitseiten links', 'Broadsides, left') : L('Fährt Breitseiten rechts', 'Broadsides, right');
     detail = L(`Umkreist auf ${n} Felder`, `Circles at ${n} tiles`);
@@ -334,6 +350,7 @@ export class Battle {
     }
     const [A, B] = this.bots;
     for (const b of this.bots) this.timers(b);
+    this.rhythm(A, B); this.rhythm(B, A);
     this.think(A, B); this.think(B, A);
     this.move(A); this.move(B);
     this.collide(A, B);
@@ -347,7 +364,90 @@ export class Battle {
   private timers(b: BotState) {
     b.net = Math.max(0, b.net - DT); b.slow = Math.max(0, b.slow - DT); b.stun = Math.max(0, b.stun - DT);
     b.dash = Math.max(0, b.dash - DT); b.dodgeCd = Math.max(0, b.dodgeCd - DT); b.ramCd = Math.max(0, b.ramCd - DT);
+    b.bite = Math.max(0, b.bite - DT);
     if (b.burn > 0) { b.burn -= DT; b.hp -= b.burnDps * DT; this.bots[1 - b.side].dealt += b.burnDps * DT; }
+  }
+
+  // ---------- Nahkampf-Rhythmus ----------
+
+  /** Nahkämpfer verbeißen sich nicht: zustoßen, lösen, an einer schwachen Seite neu ansetzen. */
+  private rhythm(me: BotState, foe: BotState) {
+    if (me.dead || foe.dead || (this.opts.dummy && me.side === 1)) return;
+    const lead = leader(me);
+    if (!lead || lead.reach >= MELEE_REACH) { me.phase = 'fight'; return; }
+    const gap = Math.hypot(foe.x - me.x, foe.y - me.y) - me.r - foe.r;
+    const touching = gap <= lead.reach;
+    if (me.phase === 'break') {
+      me.phaseT -= DT;
+      const there = Math.hypot(me.goX - me.x, me.goY - me.y) < 0.6;
+      // Hängt der Gegner fest, lohnt sich kein Umweg mehr.
+      if (me.phaseT <= 0 || there || foe.net > 0.4 || foe.stun > 0.4) this.charge(me);
+      return;
+    }
+    if (me.phase === 'charge') {
+      me.phaseT -= DT;
+      if (touching && this.aligned(me, lead.arc)) { me.phase = 'fight'; me.bite = BITE_TIME; me.contact = 0; me.patience = this.patience(foe); }
+      else if (me.phaseT <= 0) me.phase = 'fight';
+      return;
+    }
+    me.contact = touching ? me.contact + DT : Math.max(0, me.contact - DT * 0.5);
+    // Die Ramme löst sich gleich nach dem Schlag, statt daneben auf das Nachladen zu warten.
+    const struck = lead.def.kind === 'hammer' && lead.uses > 0 && lead.cd > 0.8 && me.contact > 0.2;
+    if (me.contact < me.patience && !struck) return;
+    // Festgehaltene oder fast besiegte Gegner lässt man nicht los.
+    if (me.net > 0 || me.stun > 0 || foe.net > 0 || foe.stun > 0.4 || foe.hp < foe.maxHp * 0.1) return;
+    if (!this.disengage(me, foe)) { me.contact = 0; return; }
+    // Der andere Nahkämpfer löst sich meist mit, sonst setzt er nach.
+    const other = leader(foe);
+    if (other && other.reach < MELEE_REACH && foe.phase === 'fight' && foe.contact > 0.3 && this.rng.next() < 0.65) this.disengage(foe, me);
+  }
+
+  /** Schützen lässt man ungern ziehen, gegen Nahkämpfer lohnt sich ein schneller Wechsel. */
+  private patience(foe: BotState): number {
+    const l = leader(foe);
+    return (l && l.reach < MELEE_REACH ? 0.9 : 2.6) + this.rng.next() * 0.7;
+  }
+
+  private charge(b: BotState) {
+    b.phase = 'charge'; b.phaseT = 1.8; b.replan = 0;
+    this.events.push({ t: 'status', side: b.side, kind: 'charge', dur: 0 });
+  }
+
+  /** Stößt sich ab und sucht einen freien Platz vor einer schwachen Seite des Gegners. */
+  private disengage(me: BotState, foe: BotState): boolean {
+    const now = Math.atan2(me.y - foe.y, me.x - foe.x);
+    const [hw, hh] = this.safe(!this.opts.dummy && this.time > this.tideStart - 3 ? Math.min(MAX_RINGS, this.ring + 1) : this.ring);
+    let best = -1e9;
+    for (let i = 0; i < 16; i++) for (const gap of [1.6, 2.4]) {
+      const a = now + (i * Math.PI) / 8, turn = Math.abs(wrap(a - now)), d = me.r + foe.r + gap;
+      const x = foe.x + Math.cos(a) * d, y = foe.y + Math.sin(a) * d;
+      if (Math.abs(x) + me.r > hw || Math.abs(y) + me.r > hh) continue;
+      if (this.crates.some((c) => Math.hypot(c.x - x, c.y - y) < c.s * 0.7 + me.r)) continue;
+      let threat = 0;
+      const side = wrap(a - foe.a);
+      for (const p of foe.parts) threat += partValue(p, 0.3, side);
+      // Seitlich versetzt neu ansetzen, aber nicht quer durch den Gegner fahren.
+      const v = -threat * 0.08 - Math.abs(turn - 1.1) * 0.7 + gap * 0.2 + this.rng.next() * 0.5;
+      if (v > best) { best = v; me.goX = x; me.goY = y; }
+    }
+    if (best === -1e9) return false;
+    me.phase = 'break'; me.phaseT = 1.7; me.contact = 0; me.bite = 0; me.wantD = 2.4;
+    // Der Abstoß trägt jedes Fahrwerk etwa gleich weit.
+    me.ex += Math.cos(now) * me.drive.grip * 0.9; me.ey += Math.sin(now) * me.drive.grip * 0.9;
+    this.shove(foe, now + Math.PI, 1.5);
+    this.events.push({ t: 'status', side: me.side, kind: 'retreat', dur: 0 });
+    return true;
+  }
+
+  /** Erst zielen, dann Gas geben: Anlauf bekommt nur, wer seine Waffe schon zum Gegner zeigt. */
+  private paceMul(b: BotState) {
+    if (b.phase === 'break') return BREAK_SPEED;
+    return b.phase === 'charge' && this.aligned(b, 0.6) ? CHARGE_SPEED : 1;
+  }
+
+  private aligned(b: BotState, tol: number): boolean {
+    const foe = this.bots[1 - b.side], lead = leader(b);
+    return !!lead && (lead.roof || Math.abs(wrap(Math.atan2(foe.y - b.y, foe.x - b.x) - b.a - lead.base)) < tol);
   }
 
   // ---------- Fahren ----------
@@ -361,11 +461,14 @@ export class Battle {
     const dd = Math.max(0, d);
     for (const p of me.parts) if (!p.broken) { v += partValue(p, dd, phi); total += p.dps * (p.worn ? WORN_RATE : 1); }
     let s = (v / total) * 1.6;
-    s -= Math.abs(d - me.wantD) * 0.42;
+    const loose = me.phase === 'break';
+    if (loose) s = s * 0.3 - Math.hypot(me.goX - x, me.goY - y) * 0.9 - Math.max(0, 0.7 - d) * 1.2;
+    else s -= Math.abs(d - me.wantD) * 0.42;
     // Dicht am Gegner zählt der Winkel doppelt, sonst schleift der Bot quer entlang.
+    // Beim Lösen bleibt die Waffe am Gegner, bis er außer Reichweite ist, erst dann wendet der Bot.
     // Räder und Ketten fahren erst einmal hin und drehen die Flanke auf den letzten Metern ein.
     const far = me.wantD < 1.3 && d > 0.9;
-    s -= Math.abs(wrap(phi - me.wantPhi)) * (far && !me.drive.omni && Math.abs(me.wantPhi) > 0.6 && Math.abs(me.wantPhi) < 2.4 ? 0.12 : me.wantD < 1.3 && d < 2.5 ? 1.2 : 0.55);
+    s -= Math.abs(wrap(phi - me.wantPhi)) * (loose ? (d < 1 ? 1.2 : 0.2) : far && !me.drive.omni && Math.abs(me.wantPhi) > 0.6 && Math.abs(me.wantPhi) < 2.4 ? 0.12 : me.wantD < 1.3 && d < 2.5 ? 1.2 : 0.55);
     // Ränder und fallende Platten.
     const ahead = !this.opts.dummy && this.time > this.tideStart - 2 ? Math.min(MAX_RINGS, 1 + Math.floor(Math.max(0, this.time + 1.4 - this.tideStart) / TIDE_STEP)) : this.ring;
     const [hw, hh] = this.safe(ahead);
@@ -393,7 +496,7 @@ export class Battle {
     if (me.dead) return;
     if (this.opts.dummy && me.side === 1) { me.ctl = { t: 0, s: 0, mx: 0, my: 0 }; return; }
     me.replan -= DT;
-    if (me.replan <= 0) {
+    if (me.replan <= 0 && me.phase !== 'break') {
       me.replan = 0.8;
       const calm = this.time - this.lastDamage;
       const brave = clamp((calm - 2.5) / 3, 0, 1);
@@ -403,7 +506,7 @@ export class Battle {
     }
     if ((this.tick + me.side) % 3) return;
     const D = me.drive;
-    const sp = D.speed * me.speedMul * (me.slow > 0 ? 1 - me.slowAmt : 1);
+    const sp = D.speed * me.speedMul * this.paceMul(me) * (me.slow > 0 ? 1 - me.slowAmt : 1);
     const tr = D.turn * me.turnMul * (me.slow > 0 ? 1 - me.slowAmt * 0.6 : 1);
     const H = 3, h = 0.28;
     let best = -1e9;
@@ -446,7 +549,7 @@ export class Battle {
     const D = b.drive;
     const mob = b.net > 0 || b.stun > 0.6 ? 0 : 1;
     const slow = b.slow > 0 ? 1 - b.slowAmt : 1;
-    const sp = D.speed * b.speedMul * slow * mob * (b.wet ? 0.75 : 1);
+    const sp = D.speed * b.speedMul * this.paceMul(b) * slow * mob * (b.wet ? 0.75 : 1);
     const tr = D.turn * b.turnMul * (b.slow > 0 ? 1 - b.slowAmt * 0.6 : 1) * mob;
     let tx: number, ty: number;
     if (D.omni) {
@@ -581,7 +684,7 @@ export class Battle {
       const near = inArc && gap <= rng && !foe.dead;
       const cd = d.cd ?? 1;
       const pow = (d.power ?? 0) * POWER_MULT[p.star];
-      const dmg = (d.dmg ?? 0) * p.dmgMul;
+      const dmg = (d.dmg ?? 0) * p.dmgMul * (me.bite > 0 && (k === 'saw' || k === 'hammer') ? BITE_MUL : 1);
       const [mx, my] = this.mountPos(me, p.mount);
       const aimed = Math.abs(wrap(p.aim - phi)) < 0.25;
       if (this.opts.dummy && me.side === 1) continue;

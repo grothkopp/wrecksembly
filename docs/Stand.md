@@ -1,4 +1,4 @@
-# Stand 1.4 und Abweichungen vom Konzept
+# Stand 1.5 und Abweichungen vom Konzept
 
 ## Was anders ist
 
@@ -32,6 +32,27 @@ Unverändert: vier Teilnehmer, zehn Leben, Rotation mit Kopien, Lebensabzug nach
 - Passt ein Bot besser zum Wetter als der andere, gewinnt er je nach Wetter in 52 % (Glatteis) bis 65 % (Nebel) der Kämpfe. `npx vite-node tools/wetter.ts` misst das je Teil.
 - Ausrichtung (`npx vite-node tools/ausrichtung.ts`, 8 Bauten mit 5 Fahrwerken): Ist der Gegner nah genug, liegt er in über 99 % der Zeit im Bereich der Nahkampfwaffe, vorher 83 %, im schlechtesten Fall 41 %. Bis zum ersten Einsatz dauert es im Schnitt 5 statt 7 Sekunden.
 
+### Nahkampf (Stand 1.5)
+
+Vorher fuhren zwei Sägen ineinander und blieben dort bis zum Ende. Jetzt hat jeder Bot, den Säge oder Ramme führt, einen Rhythmus:
+
+1. **Zustoßen.** Gegen Nahkämpfer 0,9 bis 1,6 Sekunden, gegen Schützen 2,6 bis 3,3. Die Ramme löst sich gleich nach dem Schlag.
+2. **Lösen.** Der Bot stößt sich ab und fährt zu einem freien Platz vor einer schwachen Seite des Gegners, ohne Kisten, Rand oder Flut zu treffen. Ein anderer Nahkämpfer löst sich in 65 % der Fälle mit, sonst setzt er nach.
+3. **Anlauf.** Erst zielen, dann 45 % schneller los. Trifft er, schlagen Säge und Ramme eine Sekunde lang 2,1-mal so hart zu.
+
+Wer im Netz hängt, betäubt oder unter 10 % Rumpf ist, wird nicht losgelassen. Die Säge macht außerdem 6 statt 5,4 Schaden, weil sie seltener Kontakt hat.
+
+`npx vite-node tools/nahkampf.ts`, Säge gegen Säge über fünf Fahrwerke, je 12 Kämpfe:
+
+| | 1.4 | 1.5 |
+|---|---|---|
+| Angriffe pro Kampf | 1,4 | 5,3 |
+| Längster Kontakt am Stück | 8,5 s | 1,6 s |
+| Zeit im Kontakt | 72 % | 37 % |
+| Kampfdauer | 16,3 s | 18,1 s |
+
+In 72 KI-Turnieren je Fassung liegt die Siegquote mit Säge bei 48 statt 50 %, mit Ramme bei 47 statt 50 %, mit Nitrotank bei 39 statt 45 %. Kämpfe dauern im Schnitt 13,2 statt 12,6 Sekunden.
+
 ### Unfaire Vorteile (Stand 1.3)
 
 `npx vite-node tools/vorteil.ts` lässt einen Piloten jedes Umschmiede-Angebot vorab im Probekampf testen.
@@ -55,6 +76,8 @@ Alles entsteht im Browser, es gibt keine Audiodateien und damit keine Lizenzfrag
 
 ## Offen
 
+- Der Nitrotank ist mit dem neuen Rhythmus schwächer geworden und könnte einen Ausgleich brauchen.
+- Fühlt sich der Nahkampf-Rhythmus gut an, oder lösen sich die Bots zu oft?
 - Der Ton ist nur gemessen, nicht mit Ohren abgemischt: Passen die Lautstärken zueinander, vor allem auf Handylautsprechern?
 - Versteht man nach einer Niederlage, welches Teil man umsetzen will?
 - Ist „Normal“ für Menschen zu leicht oder zu schwer? KI gegen KI sagt darüber nichts.

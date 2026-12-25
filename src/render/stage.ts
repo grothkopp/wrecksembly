@@ -225,6 +225,8 @@ export class Stage {
         else if (e.kind === 'slow') { this.number(e.side, 0, 'n-ctl', L('VEREIST', 'ICED')); snd('ice', p.x, p.z); }
         else if (e.kind === 'stun') { this.number(e.side, 0, 'n-ctl', L('KURZSCHLUSS', 'SHORTED')); snd('stun', p.x, p.z); }
         else if (e.kind === 'dodge') { snd('dodge', p.x, p.z); this.number(e.side, 0, 'n-block', L('AUSGEWICHEN', 'DODGED')); views[e.side].hop = 1; fx.puff(p.x, 0.1, p.z, 6, { c: 0xcfc9b4, v: 2, s: 0.08, up: 0.8 }); }
+        else if (e.kind === 'retreat') { snd('dodge', p.x, p.z, { vol: 0.6 }); views[e.side].hop = 0.5; fx.sparks(p.x, 0.4, p.z, 6); fx.puff(p.x, 0.1, p.z, 7, { c: 0xcfc9b4, v: 2.4, s: 0.1, up: 0.8 }); }
+        else if (e.kind === 'charge') { const s = b.bots[e.side]; views[e.side].tiltZ += 0.14; fx.puff(p.x - Math.cos(s.a) * 0.6, 0.1, p.z - Math.sin(s.a) * 0.6, 10, { c: 0xb7b39f, dir: s.a + Math.PI, spread: 0.9, v: 3.4, s: 0.13, up: 1, life: 0.6, grow: 0.8 }); }
         else if (e.kind === 'shieldUp') { snd('shield', p.x, p.z); fx.ring(p.x, p.z, 1.4, VOLT, 0.35); }
         else if (e.kind === 'shieldDown') { snd('shieldDown', p.x, p.z); fx.puff(p.x, 0.7, p.z, 14, { c: [VOLT, 0xffffff], v: 4, up: 2.5, s: 0.08, glow: 1 }); }
         break;
